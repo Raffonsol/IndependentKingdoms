@@ -1649,7 +1649,7 @@ public static class GameSaveManager
                 definitionId = outcrop.DefinitionId,
                 position = CapturePosition(outcrop.transform.position),
                 rotationZ = outcrop.transform.eulerAngles.z,
-                localScale = CapturePosition(outcrop.transform.localScale),
+                localScale = CapturePosition(outcrop.ResourceScale),
                 resourceObjects = savedResources.ToArray()
             });
         }

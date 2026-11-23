@@ -25,10 +25,13 @@ public class UIManager : MonoBehaviour
     [SerializeField] private int villagerDetailsPanelIndex = -1;
     [SerializeField] private GameObject villagerJobAssignmentPanelPrefab;
     [SerializeField] private int villagerJobAssignmentPanelIndex = 2;
+    [SerializeField] private GameObject villagerInfoPanelPrefab;
+    [SerializeField] private int villagerInfoPanelIndex = 4;
     [SerializeField] private GameObject topPanel;
     [SerializeField] private GameObject bottomPanel;
     [SerializeField] private Sprite[] resourceIcons;
     [SerializeField] private Sprite[] itemIcons;
+    [SerializeField] private Sprite populationIcon;
     [SerializeField] private Texture2D defaultCursorImage;
     [SerializeField] private Texture2D roadBuildCursorImage;
     [SerializeField] private Texture2D summonVillagerCursorImage;
@@ -283,6 +286,7 @@ public class UIManager : MonoBehaviour
     private void Start()
     {
         InitializeVillagerJobAssignmentPanel();
+        InitializeVillagerInfoPanel();
         CreateInitialResourceDisplays();
         HideUnusedVillagerIndicators(0);
     }
@@ -928,10 +932,6 @@ public class UIManager : MonoBehaviour
         }
 
         int displayCount = Mathf.Min(InitialResourceDisplayCount, player.resources.Length);
-        if (displayCount == 0)
-        {
-            return;
-        }
 
         GameObject containerObject = new GameObject("PlayerResourceDisplays", typeof(RectTransform));
         RectTransform container = containerObject.GetComponent<RectTransform>();
@@ -940,7 +940,7 @@ public class UIManager : MonoBehaviour
         container.anchorMax = new Vector2(0f, 1f);
         container.pivot = new Vector2(0f, 1f);
         container.anchoredPosition = new Vector2(12f, -12f);
-        container.sizeDelta = new Vector2(displayCount * 112f, 40f);
+        container.sizeDelta = new Vector2(displayCount * 112f + 112f, 40f);
 
         HorizontalLayoutGroup containerLayout = containerObject.AddComponent<HorizontalLayoutGroup>();
         containerLayout.childAlignment = TextAnchor.MiddleLeft;
@@ -967,6 +967,94 @@ public class UIManager : MonoBehaviour
 
             CreateResourceDisplay(container, resource.type, icon);
         }
+
+        CreatePopulationDisplay(container);
+    }
+
+    private void CreatePopulationDisplay(Transform parent)
+    {
+        GameObject rowObject = new GameObject(
+            "Population",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image),
+            typeof(Button),
+            typeof(LayoutElement));
+        RectTransform rowTransform = rowObject.GetComponent<RectTransform>();
+        rowTransform.SetParent(parent, false);
+        rowTransform.sizeDelta = new Vector2(104f, 36f);
+
+        HorizontalLayoutGroup rowLayoutGroup = rowObject.AddComponent<HorizontalLayoutGroup>();
+        rowLayoutGroup.childAlignment = TextAnchor.MiddleLeft;
+        rowLayoutGroup.padding = new RectOffset(0, 0, 0, 0);
+        rowLayoutGroup.spacing = 6f;
+        rowLayoutGroup.childControlWidth = false;
+        rowLayoutGroup.childControlHeight = false;
+        rowLayoutGroup.childForceExpandWidth = false;
+        rowLayoutGroup.childForceExpandHeight = false;
+
+        Image background = rowObject.GetComponent<Image>();
+        background.color = Color.white;
+        Button button = rowObject.GetComponent<Button>();
+        button.targetGraphic = background;
+        ColorBlock colors = button.colors;
+        colors.normalColor = new Color(1f, 1f, 1f, 0.08f);
+        colors.highlightedColor = new Color(1f, 1f, 1f, 0.2f);
+        colors.pressedColor = new Color(1f, 1f, 1f, 0.3f);
+        button.colors = colors;
+        button.onClick.AddListener(ShowVillagerInfoPanel);
+
+        LayoutElement rowLayout = rowObject.GetComponent<LayoutElement>();
+        rowLayout.preferredWidth = 104f;
+        rowLayout.preferredHeight = 36f;
+
+        GameObject iconObject = new GameObject(
+            "Icon",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image),
+            typeof(LayoutElement));
+        RectTransform iconTransform = iconObject.GetComponent<RectTransform>();
+        iconTransform.SetParent(rowTransform, false);
+        iconTransform.sizeDelta = new Vector2(28f, 28f);
+        Image iconImage = iconObject.GetComponent<Image>();
+        if (populationIcon == null)
+        {
+            Debug.LogError("A population icon must be assigned in the UIManager.", this);
+        }
+
+        iconImage.sprite = populationIcon;
+        iconImage.preserveAspect = true;
+        iconImage.raycastTarget = false;
+        LayoutElement iconLayout = iconObject.GetComponent<LayoutElement>();
+        iconLayout.preferredWidth = 28f;
+        iconLayout.preferredHeight = 28f;
+
+        GameObject valueObject = new GameObject(
+            "Value",
+            typeof(RectTransform),
+            typeof(TextMeshProUGUI),
+            typeof(UITextValue),
+            typeof(LayoutElement));
+        RectTransform valueTransform = valueObject.GetComponent<RectTransform>();
+        valueTransform.SetParent(rowTransform, false);
+        valueTransform.sizeDelta = new Vector2(64f, 32f);
+
+        TextMeshProUGUI valueText = valueObject.GetComponent<TextMeshProUGUI>();
+        valueText.font = TMP_Settings.defaultFontAsset;
+        valueText.fontSize = 18f;
+        valueText.alignment = TextAlignmentOptions.MidlineLeft;
+        valueText.color = Color.white;
+        valueText.raycastTarget = false;
+
+        LayoutElement valueLayout = valueObject.GetComponent<LayoutElement>();
+        valueLayout.preferredWidth = 64f;
+        valueLayout.preferredHeight = 32f;
+
+        valueObject.GetComponent<UITextValue>().SetValueDefinition(new UIValueDefinition
+        {
+            type = UIValueType.Population
+        });
     }
 
     private void CreateResourceDisplay(Transform parent, ResourceType resourceType, Sprite icon)
@@ -1095,6 +1183,27 @@ public class UIManager : MonoBehaviour
         panelObject.SetActive(true);
     }
 
+    public void ShowVillagerInfoPanel()
+    {
+        if (!TryGetPanel(villagerInfoPanelIndex, out GameObject panelObject))
+        {
+            return;
+        }
+
+        VillagerInfoPanel infoPanel =
+            panelObject.GetComponentInChildren<VillagerInfoPanel>(true);
+        if (infoPanel == null)
+        {
+            Debug.LogError(
+                "The configured villager information panel does not contain a VillagerInfoPanel component.",
+                panelObject);
+            return;
+        }
+
+        infoPanel.Refresh();
+        panelObject.SetActive(true);
+    }
+
     public void ToggleRoadBuilding()
     {
         if (MapManager.Instance == null)
@@ -1123,7 +1232,7 @@ public class UIManager : MonoBehaviour
         if (panels == null || panelIndex < 0 || panelIndex >= panels.Length)
         {
             Debug.LogError(
-                "Villager details panel index " + panelIndex + " is outside the configured panel range.",
+                "Panel index " + panelIndex + " is outside the configured panel range.",
                 this);
             return false;
         }
@@ -1136,6 +1245,49 @@ public class UIManager : MonoBehaviour
         }
 
         return true;
+    }
+
+    private void InitializeVillagerInfoPanel()
+    {
+        if (villagerInfoPanelPrefab == null)
+        {
+            Debug.LogError("A villager information panel prefab is required.", this);
+            return;
+        }
+
+        if (panels == null
+            || villagerInfoPanelIndex < 0
+            || villagerInfoPanelIndex >= panels.Length)
+        {
+            Debug.LogError(
+                "Villager information panel index " + villagerInfoPanelIndex
+                + " is outside the configured panel array.",
+                this);
+            return;
+        }
+
+        if (panels[villagerInfoPanelIndex] != null)
+        {
+            Debug.LogError(
+                "The villager information panel array slot must be empty before initialization.",
+                this);
+            return;
+        }
+
+        Transform canvasTransform = transform.Find("Canvas");
+        if (canvasTransform == null)
+        {
+            Debug.LogError("The villager information panel requires a child Canvas.", this);
+            return;
+        }
+
+        GameObject panel = Instantiate(
+            villagerInfoPanelPrefab,
+            canvasTransform,
+            false);
+        panel.name = "VillagerInfoPanel";
+        panel.SetActive(false);
+        panels[villagerInfoPanelIndex] = panel;
     }
 
     private void InitializeVillagerJobAssignmentPanel()

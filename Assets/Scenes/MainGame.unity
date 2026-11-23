@@ -170,9 +170,12 @@ MonoBehaviour:
   - {fileID: 1900000101}
   - {fileID: 0}
   - {fileID: 300100001}
+  - {fileID: 0}
   villagerDetailsPanelIndex: 1
   villagerJobAssignmentPanelPrefab: {fileID: 100000000000001, guid: 8236793aa12947d184a0c0fa06307b80, type: 3}
   villagerJobAssignmentPanelIndex: 2
+  villagerInfoPanelPrefab: {fileID: 100000000000001, guid: 97c9dd8232dd48fb90b7e523eb469f34, type: 3}
+  villagerInfoPanelIndex: 4
   topPanel: {fileID: 139836309}
   bottomPanel: {fileID: 326455561}
   resourceIcons:
@@ -195,9 +198,10 @@ MonoBehaviour:
   - {fileID: 4872568545249948413, guid: e6143bf695aae254995cb40b26dbe3c9, type: 3}
   - {fileID: -388992702935907970, guid: e6143bf695aae254995cb40b26dbe3c9, type: 3}
   - {fileID: 6739892325992173793, guid: e6143bf695aae254995cb40b26dbe3c9, type: 3}
+  populationIcon: {fileID: 5856893196253266693, guid: 47a9fadcdee13764f818f9365e544f6d, type: 3}
   defaultCursorImage: {fileID: 2800000, guid: c2ac49dea58d8fc43a5ca3c5368cc5be, type: 3}
   roadBuildCursorImage: {fileID: 2800000, guid: f12ec65ac65a7ee44b24b29d38c0f519, type: 3}
-  summonVillagerCursorImage: {fileID: 2800000, guid: 800d77348246da342bb43dcde94dc56b, type: 3}
+  summonVillagerCursorImage: {fileID: 2800000, guid: f12ec65ac65a7ee44b24b29d38c0f519, type: 3}
   roadEndpointPrefab: {fileID: 4726614355224352886, guid: db5709a2e7025584faef6d9ec1d61171, type: 3}
   roadPreviewPrefab: {fileID: -4482451744762148520, guid: 1ec9c2ebad1c0004fb91ec2410c3c082, type: 3}
   villagerOffscreenIndicatorSprite: {fileID: 4803081123936338435, guid: e6143bf695aae254995cb40b26dbe3c9, type: 3}
@@ -3139,7 +3143,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 5692070225035758633, guid: e6143bf695aae254995cb40b26dbe3c9, type: 3}
+  m_Sprite: {fileID: 6946359190575959630, guid: 47a9fadcdee13764f818f9365e544f6d, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1

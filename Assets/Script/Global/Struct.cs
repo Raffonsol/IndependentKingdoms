@@ -171,10 +171,15 @@ public class MonsterDefinitionRecord
     public float movementSpeed = 2f;
     public Vector2 movementDurationRange = new Vector2(1f, 3f);
     public Vector2 idleDurationRange = new Vector2(1f, 3f);
+    public MonsterPartColorsRecord colors = new MonsterPartColorsRecord();
     public string[] faceSprites;
     public string[] torsoSprites;
     public string[] frontLegSprites;
     public string[] backLegSprites;
+    public string[] rightArmSprites;
+    public string[] leftArmSprites;
+    public string[] weaponSprites;
+    public string[] shieldSprites;
     public string[] tailSprites;
     public MonsterLegDefinition[] legDefinitions;
     public Vector2 rightFrontLegOffset;
@@ -194,10 +199,15 @@ public class MonsterDefinition
     public float movementSpeed;
     public Vector2 movementDurationRange;
     public Vector2 idleDurationRange;
+    public MonsterPartColors colors;
     public Sprite[] faceSprites;
     public Sprite[] torsoSprites;
     public Sprite[] frontLegSprites;
     public Sprite[] backLegSprites;
+    public Sprite[] rightArmSprites;
+    public Sprite[] leftArmSprites;
+    public Sprite[] weaponSprites;
+    public Sprite[] shieldSprites;
     public Sprite[] tailSprites;
     public MonsterLegDefinition[] legDefinitions;
     public Vector2 rightFrontLegOffset;
@@ -207,6 +217,38 @@ public class MonsterDefinition
     public CombatSettings combatSettings;
     public MonsterAttackFrame[] attackAnimationFrames;
     public MonsterLootDropDefinition[] deathDrops;
+}
+
+[Serializable]
+public class MonsterPartColorsRecord
+{
+    public string face;
+    public string torso;
+    public string frontLeg;
+    public string backLeg;
+    public string frontLegRight;
+    public string backLegRight;
+    public string rightArm;
+    public string leftArm;
+    public string weapon;
+    public string shield;
+    public string tail;
+}
+
+[Serializable]
+public class MonsterPartColors
+{
+    public Color face;
+    public Color torso;
+    public Color frontLeg;
+    public Color backLeg;
+    public Color frontLegRight;
+    public Color backLegRight;
+    public Color rightArm;
+    public Color leftArm;
+    public Color weapon;
+    public Color shield;
+    public Color tail;
 }
 
 [Serializable]
@@ -295,6 +337,7 @@ public class MonsterLegDefinition
     public float legSwingAngle = 30f;
     public float legSwingSpeed = 6f;
     public Vector2 legPivotOffset = new Vector2(0.45f, 0.45f);
+    public Vector2 localPositionOffset;
     public float legSwingRunningAngle = 30f;
     public float legSwingRunningSpeed = 6f;
 }
@@ -1054,6 +1097,7 @@ public class OutcropSpawnSettings
     public float minimumSpacing;
     public int placementAttemptsPerOutcrop;
     public bool randomizeRotation;
+    public Vector2 baseResourceScale = Vector2.one;
     public Vector2 scaleRange = Vector2.one;
     public int randomSeed;
 }

@@ -124,6 +124,9 @@ public class VillagerNameGenerator : MonoBehaviour
         combinedName = Regex.Replace(combinedName, @"gf$", "giff", RegexOptions.IgnoreCase);
         combinedName = Regex.Replace(combinedName, @"shd$", "sh", RegexOptions.IgnoreCase);
         combinedName = Regex.Replace(combinedName, @"ngn$", "ngwon", RegexOptions.IgnoreCase);
+        combinedName = Regex.Replace(combinedName, @"Md$", "Mwin", RegexOptions.IgnoreCase);
+        combinedName = Regex.Replace(combinedName, @"Ee$", "Enne", RegexOptions.IgnoreCase);
+        combinedName = Regex.Replace(combinedName, @"tl$", "tyl", RegexOptions.IgnoreCase);
 
         return combinedName; 
     }

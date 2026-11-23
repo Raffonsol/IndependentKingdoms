@@ -40,6 +40,25 @@ public class Player : MonoBehaviour
     [NonSerialized] public ResourceRecord[] resources;
     public List<VillagerRecord> Villagers { get; private set; } = new List<VillagerRecord>();
 
+    public int ActiveVillagerCount
+    {
+        get
+        {
+            int count = 0;
+            foreach (VillagerRecord record in Villagers)
+            {
+                if (record != null
+                    && record.Villager != null
+                    && record.Villager.isActiveAndEnabled)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
     [SerializeField] private GameObject baseBodyPrefab;
     [SerializeField] private GameObject claimedSpacePrefab;
 
@@ -91,6 +110,15 @@ public class Player : MonoBehaviour
         }
 
         StartCoroutine(RegenerateMana(settings));
+    }
+
+    private void Update()
+    {
+        if (Input.GetKeyDown(KeyCode.Z) )
+        {
+               resources[manaResourceIndex].amount += 50;
+            return;
+        }
     }
 
     private void Start()

@@ -18,7 +18,7 @@
                 }
             },
             "occupancyMode": "SingleCell",
-            "sortingAnchorOffset": { "x": 0, "y": 1.7 },
+            "sortingAnchorOffset": { "x": 0, "y": 2.7 },
             "sortingLayerName": "Everything",
             "shadowOffset": { "x": 1, "y": 0.9 },
             "initialStage": 1,
@@ -153,7 +153,7 @@
             "stages": [
                 {
                     "visuals": [
-                        { "spriteName": "iconsV2/iconsV2_72", "color": "#FFFFFF", "sortingOrder": 0 }
+                        { "spriteName": "iconsV2/iconsV2_72", "color": "#96897D", "sortingOrder": 0 }
                     ],
                     "hasShadow": false,
                     "shadowSize": { "x": 1.05, "y": 0.48 },
@@ -186,16 +186,16 @@
             "occupancyMode": "SpriteBounds",
             "sortingAnchorOffset": { "x": 0, "y": 0 },
             "sortingLayerName": "Everything",
-            "shadowOffset": { "x": 0, "y": 0 },
+            "shadowOffset": { "x": 0, "y": -0.2 },
             "initialStage": 1,
             "finalStage": 1,
             "stages": [
                 {
                     "visuals": [
-                        { "spriteName": "iconsV2/iconsV2_72", "color": "#FFFFFF", "sortingOrder": 0 }
+                        { "spriteName": "iconsV2/iconsV2_72", "color": "#96897D", "sortingOrder": 0 }
                     ],
-                    "hasShadow": false,
-                    "shadowSize": { "x": 1.05, "y": 0.48 },
+                    "hasShadow": true,
+                    "shadowSize": { "x": 1.05, "y": 1 },
                     "secondsToNextStage": 0,
                     "outputs": [
                         {
@@ -225,16 +225,16 @@
             "occupancyMode": "SpriteBounds",
             "sortingAnchorOffset": { "x": 0, "y": 0 },
             "sortingLayerName": "Everything",
-            "shadowOffset": { "x": 0, "y": 0 },
+            "shadowOffset": { "x": 0, "y": -0.6 },
             "initialStage": 1,
             "finalStage": 1,
             "stages": [
                 {
                     "visuals": [
-                        { "spriteName": "iconsV2/iconsV2_72", "color": "#FFFFFF", "sortingOrder": 0 }
+                        { "spriteName": "iconsV2/iconsV2_72", "color": "#96897D", "sortingOrder": 0 }
                     ],
-                    "hasShadow": false,
-                    "shadowSize": { "x": 1.05, "y": 0.48 },
+                    "hasShadow": true,
+                    "shadowSize": { "x": 1.85, "y": 1.88 },
                     "secondsToNextStage": 0,
                     "outputs": [
                         {
@@ -264,16 +264,16 @@
             "occupancyMode": "SpriteBounds",
             "sortingAnchorOffset": { "x": 0, "y": 0 },
             "sortingLayerName": "Everything",
-            "shadowOffset": { "x": 0, "y": 0 },
+            "shadowOffset": { "x": 0, "y": -0.4 },
             "initialStage": 1,
             "finalStage": 1,
             "stages": [
                 {
                     "visuals": [
-                        { "spriteName": "iconsV2/iconsV2_72", "color": "#FFFFFF", "sortingOrder": 0 }
+                        { "spriteName": "iconsV2/iconsV2_72", "color": "#96897D", "sortingOrder": 0 }
                     ],
-                    "hasShadow": false,
-                    "shadowSize": { "x": 1.05, "y": 0.48 },
+                    "hasShadow": true,
+                    "shadowSize": { "x": 2.55, "y": 2.55 },
                     "secondsToNextStage": 0,
                     "outputs": [
                         {

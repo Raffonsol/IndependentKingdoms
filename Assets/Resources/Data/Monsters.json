@@ -1,18 +1,31 @@
 {
     "spawnSettings": {
         "spawnIntervalSeconds": 10,
-        "maximumTotalAmount": 28,
+        "maximumTotalAmount": 38,
         "minimumVillagerDistance": 30,
         "spawnPositionAttemptsPerInterval": 100
     },
     "monsters": [
         {
             "id": "Boar",
-            "spawnWeight": 10,
+            "spawnWeight": 20,
             "maximumAmount": 20,
             "movementSpeed": 2,
             "movementDurationRange": { "x": 1, "y": 3 },
             "idleDurationRange": { "x": 1, "y": 3 },
+            "colors": {
+                "face": "#FFFFFF",
+                "torso": "#592600",
+                "frontLeg": "#592600",
+                "backLeg": "#592600",
+                "frontLegRight": "#592600",
+                "backLegRight": "#592600",
+                "rightArm": "#FFFFFF",
+                "leftArm": "#FFFFFF",
+                "weapon": "#FFFFFF",
+                "shield": "#FFFFFF",
+                "tail": "#592600"
+            },
             "shadowSize": { "x": 1.4, "y": 0.62 },
             "shadowOffset": { "x": 0, "y": 0 },
             "faceSprites": ["boar_face"],
@@ -62,7 +75,7 @@
                 "attackRange": 1.5,
                 "attackWindupSeconds": 0.35,
                 "attackRecoverySeconds": 0.65,
-                "attackCooldownSeconds": 0.5,
+                "attackCooldownSeconds": 0.8,
                 "runningSpeed": 4,
                 "knockbackCells": 2,
                 "monsterReactionTimeSeconds": 0.8,
@@ -122,6 +135,98 @@
                             {
                                 "name": "backLegRight",
                                 "position": { "x": 0.68, "y": -1.14, "z": 128.12 }
+                            }
+                        ]
+                    }
+                ]
+            },
+            "deathDrops": [
+                {
+                    "resourceType": "Food",
+                    "minimumAmount": 2,
+                    "maximumAmount": 5
+                }
+            ]
+        },
+         {
+            "id": "Skeleton",
+            "spawnWeight": 7,
+            "maximumAmount": 20,
+            "movementSpeed": 1.6,
+            "movementDurationRange": { "x": 1, "y": 3 },
+            "idleDurationRange": { "x": 1, "y": 3 },
+            "colors": {
+                "face": "#A9A58F",
+                "torso": "#A9A58F",
+                "frontLeg": "#A9A58F",
+                "backLeg": "#A9A58F",
+                "frontLegRight": "#A9A58F",
+                "backLegRight": "#A9A58F",
+                "rightArm": "#A9A58F",
+                "leftArm": "#A9A58F",
+                "weapon": "#ffffff",
+                "shield": "#966F50",
+                "tail": "#A9A58F"
+            },
+            "shadowSize": { "x": 1.4, "y": 0.62 },
+            "shadowOffset": { "x": 0, "y": 0 },
+            "faceSprites": [],
+            "torsoSprites": ["skeleton_torso"],
+            "frontLegSprites": ["skeleton_leg"],
+            "backLegSprites": ["skeleton_leg"],
+            "rightArmSprites": ["skeleton_rightArm"],
+            "leftArmSprites": ["skeleton_leftArm"],
+            "weaponSprites": ["skeleton_sword"],
+            "shieldSprites": ["skeleton_shield"],
+            "tailSprites": [],
+            "legDefinitions": [
+                {
+                    "partName": "frontLeg",
+                    "legSwingAngle": 15,
+                    "legSwingSpeed": 6,
+                    "legPivotOffset": { "x": 0.45, "y": 0.4 },
+                    "localPositionOffset": { "x": 0, "y": 0 },
+                    "legSwingRunningAngle": 15,
+                    "legSwingRunningSpeed": 6
+                },
+                {
+                    "partName": "backLeg",
+                    "legSwingAngle": 15,
+                    "legSwingSpeed": 6,
+                    "legPivotOffset": { "x": 0.45, "y": 0.4 },
+                    "localPositionOffset": { "x": -0.5, "y": 0.0 },
+                    "legSwingRunningAngle": 15,
+                    "legSwingRunningSpeed": 6
+                }
+            ],
+            "rightFrontLegOffset": { "x": 0, "y": 0 },
+            "rightBackLegOffset": { "x": 0, "y": 0 },
+            "combatSettings": {
+                "maximumHealth": 90,
+                "attackDamage": 24,
+                "attackRange": 1.8,
+                "attackWindupSeconds": 0.55,
+                "attackRecoverySeconds": 0.85,
+                "attackCooldownSeconds": 0.7,
+                "runningSpeed": 3,
+                "knockbackCells": 1,
+                "monsterReactionTimeSeconds": 0.8,
+                "detectionIntervalReactionTimeMultiplier": 1,
+                "detectionRangeCells": 6,
+                "attackHitPositions": [
+                     {
+                        "bodyParts": [
+                            {
+                                "name": "rightArm",
+                                "position": { "x": 1, "y":1, "z": 160 }
+                            }
+                        ]
+                    },
+                     {
+                        "bodyParts": [
+                            {
+                                "name": "rightArm",
+                                "position": { "x": -0.4, "y": 1, "z": 260 }
                             }
                         ]
                     }

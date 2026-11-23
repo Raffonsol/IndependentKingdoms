@@ -45,7 +45,7 @@
         {
             "id": "h2",
             "visualScale": 1.5,
-            "visualOffset": { "x": 0, "y": 7 },
+            "visualOffset": { "x": 1, "y": 7 },
             "sortingAnchorOffset": { "x": 0, "y": 0 },
             "annexWorkPositionOffset": { "x": -8, "y": -9 },
             "yardSprites": ["b2_yard0"],

@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 public class GameCamera : MonoBehaviour
 {
@@ -69,10 +70,15 @@ public class GameCamera : MonoBehaviour
             return;
         }
 
-        float scrollInput = Input.GetAxis("Mouse ScrollWheel");
-        if (!Mathf.Approximately(scrollInput, 0f))
+        bool pointerOverUI = EventSystem.current != null
+            && EventSystem.current.IsPointerOverGameObject();
+        if (!pointerOverUI)
         {
-            targetZoom = Mathf.Clamp(targetZoom - scrollInput * zoomSpeed, minZoom, maxZoom);
+            float scrollInput = Input.GetAxis("Mouse ScrollWheel");
+            if (!Mathf.Approximately(scrollInput, 0f))
+            {
+                targetZoom = Mathf.Clamp(targetZoom - scrollInput * zoomSpeed, minZoom, maxZoom);
+            }
         }
 
         float zoom = Mathf.SmoothDamp(
@@ -171,8 +177,13 @@ public class GameCamera : MonoBehaviour
     {
         if (Input.GetMouseButtonDown(0))
         {
-            isDragging = true;
-            lastMousePosition = Input.mousePosition;
+            bool pointerOverUI = EventSystem.current != null
+                && EventSystem.current.IsPointerOverGameObject();
+            isDragging = !pointerOverUI;
+            if (isDragging)
+            {
+                lastMousePosition = Input.mousePosition;
+            }
         }
 
         if (isDragging && Input.GetMouseButton(0))

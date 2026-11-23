@@ -52,14 +52,22 @@ public class Monster : Combatant
             return false;
         }
 
-        bool bodyPartsConfigured = SetPartSprite("face", definition.faceSprites)
-            && SetPartSprite("torso", definition.torsoSprites)
-            && SetPartSprite("frontLeg", definition.frontLegSprites)
-            && SetPartSprite("backLeg", definition.backLegSprites)
-            && SetPartSprite("frontLegRight", definition.frontLegSprites, definition.rightFrontLegOffset)
-            && SetPartSprite("backLegRight", definition.backLegSprites, definition.rightBackLegOffset)
-            && SetPartSprite("tail", definition.tailSprites);
+        bool bodyPartsConfigured = SetPartSprite("face", definition.faceSprites, definition.colors.face)
+            && SetPartSprite("torso", definition.torsoSprites, definition.colors.torso)
+            && SetPartSprite("frontLeg", definition.frontLegSprites, definition.colors.frontLeg)
+            && SetPartSprite("backLeg", definition.backLegSprites, definition.colors.backLeg)
+            && SetOptionalLegSprites(definition)
+            && SetPartSprite("rightArm", definition.rightArmSprites, definition.colors.rightArm)
+            && SetPartSprite("leftArm", definition.leftArmSprites, definition.colors.leftArm)
+            && SetPartSprite("weapon", definition.weaponSprites, definition.colors.weapon)
+            && SetPartSprite("shield", definition.shieldSprites, definition.colors.shield)
+            && SetPartSprite("tail", definition.tailSprites, definition.colors.tail);
         if (!bodyPartsConfigured)
+        {
+            return false;
+        }
+
+        if (!ConfigureEquipmentSorting())
         {
             return false;
         }
@@ -86,6 +94,9 @@ public class Monster : Combatant
             return false;
         }
 
+        DeactivateUnconfiguredOptionalLeg("frontLegRight");
+        DeactivateUnconfiguredOptionalLeg("backLegRight");
+
         LegDefinitions[] configuredLegs = new LegDefinitions[definitions.Length];
         for (int index = 0; index < definitions.Length; index++)
         {
@@ -98,6 +109,12 @@ public class Monster : Combatant
                     this);
                 return false;
             }
+
+            leg.localPosition = new Vector3(
+                leg.localPosition.x + definition.localPositionOffset.x,
+                leg.localPosition.y + definition.localPositionOffset.y,
+                leg.localPosition.z);
+            leg.gameObject.SetActive(true);
 
             configuredLegs[index] = new LegDefinitions
             {
@@ -222,12 +239,77 @@ public class Monster : Combatant
         }
     }
 
-    private bool SetPartSprite(string partName, Sprite[] sprites)
+    private bool SetOptionalLegSprites(MonsterDefinition definition)
     {
-        return SetPartSprite(partName, sprites, null);
+        if (IsLegConfigured(definition.legDefinitions, "frontLegRight"))
+        {
+            if (!SetPartSprite(
+                    "frontLegRight",
+                    definition.frontLegSprites,
+                    definition.colors.frontLegRight,
+                    definition.rightFrontLegOffset))
+            {
+                return false;
+            }
+        }
+
+        if (IsLegConfigured(definition.legDefinitions, "backLegRight"))
+        {
+            if (!SetPartSprite(
+                    "backLegRight",
+                    definition.backLegSprites,
+                    definition.colors.backLegRight,
+                    definition.rightBackLegOffset))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
-    private bool SetPartSprite(string partName, Sprite[] sprites, Vector2? localPosition)
+    private bool IsLegConfigured(MonsterLegDefinition[] definitions, string partName)
+    {
+        if (definitions == null)
+        {
+            return false;
+        }
+
+        foreach (MonsterLegDefinition definition in definitions)
+        {
+            if (definition != null
+                && string.Equals(
+                    definition.partName,
+                    partName,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void DeactivateUnconfiguredOptionalLeg(string partName)
+    {
+        Transform part = FindPart(partName);
+        if (part != null)
+        {
+            part.gameObject.SetActive(false);
+        }
+    }
+
+    private bool SetPartSprite(string partName, Sprite[] sprites)
+    {
+        return SetPartSprite(partName, sprites, Color.white, null);
+    }
+
+    private bool SetPartSprite(string partName, Sprite[] sprites, Color color)
+    {
+        return SetPartSprite(partName, sprites, color, null);
+    }
+
+    private bool SetPartSprite(string partName, Sprite[] sprites, Color color, Vector2? localPosition)
     {
         Transform part = FindPart(partName);
         if (part == null)
@@ -237,13 +319,16 @@ public class Monster : Combatant
         }
 
         SpriteRenderer spriteRenderer = part.GetComponent<SpriteRenderer>();
-        if (spriteRenderer == null || sprites == null || sprites.Length == 0)
+        if (spriteRenderer == null)
         {
-            Debug.LogError("Monster part '" + partName + "' has no renderer or configured sprites.", this);
+            Debug.LogError("Monster part '" + partName + "' has no renderer.", this);
             return false;
         }
 
-        spriteRenderer.sprite = sprites[UnityEngine.Random.Range(0, sprites.Length)];
+        spriteRenderer.sprite = sprites == null || sprites.Length == 0
+            ? null
+            : sprites[UnityEngine.Random.Range(0, sprites.Length)];
+        spriteRenderer.color = color;
         if (localPosition.HasValue)
         {
             part.localPosition = new Vector3(
@@ -252,6 +337,43 @@ public class Monster : Combatant
                 part.localPosition.z);
         }
 
+        return true;
+    }
+
+    private bool ConfigureEquipmentSorting()
+    {
+        Transform rightArm = FindPart("rightArm");
+        Transform leftArm = FindPart("leftArm");
+        Transform weapon = FindPart("weapon");
+        Transform shield = FindPart("shield");
+        if (rightArm == null
+            || leftArm == null
+            || weapon == null
+            || shield == null
+            || weapon.parent != rightArm
+            || shield.parent != leftArm)
+        {
+            Debug.LogError(
+                "Monster equipment must be parented to its matching arm in the monster prefab.",
+                this);
+            return false;
+        }
+
+        SpriteRenderer rightArmRenderer = rightArm.GetComponent<SpriteRenderer>();
+        SpriteRenderer leftArmRenderer = leftArm.GetComponent<SpriteRenderer>();
+        SpriteRenderer weaponRenderer = weapon.GetComponent<SpriteRenderer>();
+        SpriteRenderer shieldRenderer = shield.GetComponent<SpriteRenderer>();
+        if (rightArmRenderer == null
+            || leftArmRenderer == null
+            || weaponRenderer == null
+            || shieldRenderer == null)
+        {
+            Debug.LogError("Monster arms and equipment must have SpriteRenderers.", this);
+            return false;
+        }
+
+        weaponRenderer.sortingOrder = rightArmRenderer.sortingOrder - 1;
+        shieldRenderer.sortingOrder = leftArmRenderer.sortingOrder - 1;
         return true;
     }
 

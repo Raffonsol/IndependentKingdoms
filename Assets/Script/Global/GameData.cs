@@ -409,6 +409,8 @@ public class GameData
             && IsFiniteNonNegative(settings.edgePadding)
             && IsFiniteNonNegative(settings.minimumSpacing)
             && settings.placementAttemptsPerOutcrop > 0
+            && IsFinitePositive(settings.baseResourceScale.x)
+            && IsFinitePositive(settings.baseResourceScale.y)
             && IsFinitePositive(settings.scaleRange.x)
             && IsFinitePositive(settings.scaleRange.y)
             && settings.scaleRange.y >= settings.scaleRange.x;
@@ -1271,6 +1273,14 @@ public class GameData
                     }
                 }
 
+                if (!TryParseMonsterPartColors(record.colors, out MonsterPartColors monsterColors))
+                {
+                    Debug.LogError(
+                        "Monster '" + record.id
+                        + "' must define valid HTML colors for every monster part.");
+                    return new MonsterDataCollection();
+                }
+
                 MonsterDefinition definition = new MonsterDefinition
                 {
                     id = record.id,
@@ -1279,7 +1289,11 @@ public class GameData
                     movementSpeed = record.movementSpeed,
                     movementDurationRange = record.movementDurationRange,
                     idleDurationRange = record.idleDurationRange,
-                    faceSprites = LoadMonsterSprites(record.faceSprites, record.id, "faceSprites"),
+                    colors = monsterColors,
+                    faceSprites = LoadOptionalMonsterSprites(
+                        record.faceSprites,
+                        record.id,
+                        "faceSprites"),
                     torsoSprites = LoadMonsterSprites(record.torsoSprites, record.id, "torsoSprites"),
                     frontLegSprites = LoadMonsterSprites(
                         record.frontLegSprites,
@@ -1289,7 +1303,26 @@ public class GameData
                         record.backLegSprites,
                         record.id,
                         "backLegSprites"),
-                    tailSprites = LoadMonsterSprites(record.tailSprites, record.id, "tailSprites"),
+                    rightArmSprites = LoadOptionalMonsterSprites(
+                        record.rightArmSprites,
+                        record.id,
+                        "rightArmSprites"),
+                    leftArmSprites = LoadOptionalMonsterSprites(
+                        record.leftArmSprites,
+                        record.id,
+                        "leftArmSprites"),
+                    weaponSprites = LoadOptionalMonsterSprites(
+                        record.weaponSprites,
+                        record.id,
+                        "weaponSprites"),
+                    shieldSprites = LoadOptionalMonsterSprites(
+                        record.shieldSprites,
+                        record.id,
+                        "shieldSprites"),
+                    tailSprites = LoadOptionalMonsterSprites(
+                        record.tailSprites,
+                        record.id,
+                        "tailSprites"),
                     legDefinitions = record.legDefinitions,
                     rightFrontLegOffset = record.rightFrontLegOffset,
                     rightBackLegOffset = record.rightBackLegOffset,
@@ -1311,13 +1344,28 @@ public class GameData
                 }
 
                 definition.deathDrops = deathDrops;
-                if (!AreLoadedSpritesValid(definition.faceSprites)
+                if (!AreOptionalLoadedSpritesValid(definition.faceSprites)
                     || !AreLoadedSpritesValid(definition.torsoSprites)
                     || !AreLoadedSpritesValid(definition.frontLegSprites)
                     || !AreLoadedSpritesValid(definition.backLegSprites)
-                    || !AreLoadedSpritesValid(definition.tailSprites))
+                    || !AreOptionalLoadedSpritesValid(definition.rightArmSprites)
+                    || !AreOptionalLoadedSpritesValid(definition.leftArmSprites)
+                    || !AreOptionalLoadedSpritesValid(definition.weaponSprites)
+                    || !AreOptionalLoadedSpritesValid(definition.shieldSprites)
+                    || !AreOptionalLoadedSpritesValid(definition.tailSprites))
                 {
                     Debug.LogError("Monster definition '" + record.id + "' has missing part sprites.");
+                    return new MonsterDataCollection();
+                }
+
+                if ((definition.weaponSprites.Length > 0
+                        && definition.rightArmSprites.Length == 0)
+                    || (definition.shieldSprites.Length > 0
+                        && definition.leftArmSprites.Length == 0))
+                {
+                    Debug.LogError(
+                        "Monster '" + record.id
+                        + "' must define the matching arm sprite when configuring equipment.");
                     return new MonsterDataCollection();
                 }
 
@@ -1367,6 +1415,96 @@ public class GameData
         }
     }
 
+    private static bool TryParseMonsterPartColors(
+        MonsterPartColorsRecord record,
+        out MonsterPartColors colors)
+    {
+        colors = null;
+        if (record == null)
+        {
+            return false;
+        }
+
+        Color face;
+        Color torso;
+        Color frontLeg;
+        Color backLeg;
+        Color frontLegRight;
+        Color backLegRight;
+        Color rightArm;
+        Color leftArm;
+        Color weapon;
+        Color shield;
+        Color tail;
+        if (!TryParseMonsterColor(record.face, out face))
+        {
+            return false;
+        }
+        if (!TryParseMonsterColor(record.torso, out torso))
+        {
+            return false;
+        }
+        if (!TryParseMonsterColor(record.frontLeg, out frontLeg))
+        {
+            return false;
+        }
+        if (!TryParseMonsterColor(record.backLeg, out backLeg))
+        {
+            return false;
+        }
+        if (!TryParseMonsterColor(record.frontLegRight, out frontLegRight))
+        {
+            return false;
+        }
+        if (!TryParseMonsterColor(record.backLegRight, out backLegRight))
+        {
+            return false;
+        }
+        if (!TryParseMonsterColor(record.rightArm, out rightArm))
+        {
+            return false;
+        }
+        if (!TryParseMonsterColor(record.leftArm, out leftArm))
+        {
+            return false;
+        }
+        if (!TryParseMonsterColor(record.weapon, out weapon))
+        {
+            return false;
+        }
+        if (!TryParseMonsterColor(record.shield, out shield))
+        {
+            return false;
+        }
+        if (!TryParseMonsterColor(record.tail, out tail))
+        {
+            return false;
+        }
+
+        colors = new MonsterPartColors
+        {
+            face = face,
+            torso = torso,
+            frontLeg = frontLeg,
+            backLeg = backLeg,
+            frontLegRight = frontLegRight,
+            backLegRight = backLegRight,
+            rightArm = rightArm,
+            leftArm = leftArm,
+            weapon = weapon,
+            shield = shield,
+            tail = tail
+        };
+        return true;
+    }
+
+    private static bool TryParseMonsterColor(string colorCode, out Color color)
+    {
+        color = Color.white;
+        return !string.IsNullOrWhiteSpace(colorCode)
+            && ColorUtility.TryParseHtmlString(colorCode.Trim(), out color);
+    }
+
     private static Sprite[] LoadMonsterSprites(string[] spriteNames, string monsterId, string fieldName)
     {
         if (spriteNames == null || spriteNames.Length == 0)
@@ -1389,6 +1527,16 @@ public class GameData
         }
 
         return sprites;
+    }
+
+    private static Sprite[] LoadOptionalMonsterSprites(
+        string[] spriteNames,
+        string monsterId,
+        string fieldName)
+    {
+        return spriteNames == null || spriteNames.Length == 0
+            ? new Sprite[0]
+            : LoadMonsterSprites(spriteNames, monsterId, fieldName);
     }
 
     private static bool TryConvertMonsterLootDrops(
@@ -1472,6 +1620,12 @@ public class GameData
         return true;
     }
 
+    private static bool AreOptionalLoadedSpritesValid(Sprite[] sprites)
+    {
+        return sprites != null
+            && (sprites.Length == 0 || AreLoadedSpritesValid(sprites));
+    }
+
     private static bool IsValidDurationRange(Vector2 range)
     {
         return IsFiniteNonNegative(range.x)
@@ -1495,6 +1649,8 @@ public class GameData
                 || !IsFiniteNonNegative(definition.legSwingSpeed)
                 || !IsFinite(definition.legPivotOffset.x)
                 || !IsFinite(definition.legPivotOffset.y)
+                || !IsFinite(definition.localPositionOffset.x)
+                || !IsFinite(definition.localPositionOffset.y)
                 || !IsFinite(definition.legSwingRunningAngle)
                 || !IsFiniteNonNegative(definition.legSwingRunningSpeed))
             {

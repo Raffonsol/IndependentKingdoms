@@ -32,13 +32,7 @@ public class GroundShadow : MonoBehaviour
         }
 
         Transform parentTransform = transform.parent;
-        Vector3 parentScale = parentTransform != null
-            ? parentTransform.lossyScale
-            : Vector3.one;
-        transform.localScale = new Vector3(
-            worldSize.x,
-            worldSize.y,
-            1f);
+        transform.localScale = new Vector3(worldSize.x, worldSize.y, 1f);
         Vector3 worldOffsetVector = new Vector3(worldOffset.x, worldOffset.y, 0f);
         transform.localPosition = parentTransform != null
             ? parentTransform.InverseTransformVector(worldOffsetVector)

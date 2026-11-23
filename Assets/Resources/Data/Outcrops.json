@@ -9,6 +9,7 @@
                 "minimumSpacing": 8,
                 "placementAttemptsPerOutcrop": 20,
                 "randomizeRotation": false,
+                "baseResourceScale": { "x": 2, "y": 2 },
                 "scaleRange": { "x": 1, "y": 1 },
                 "randomSeed": 0
             },

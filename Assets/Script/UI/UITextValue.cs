@@ -22,13 +22,30 @@ public class UITextValue : MonoBehaviour
 
     private void Update()
     {
-        if (valueDefinition == null || valueDefinition.type != UIValueType.Resource)
+        if (valueDefinition == null)
         {
             return;
         }
 
         Player player = Player.Instance;
-        if (player == null || !player.TryGetResourceAmount(valueDefinition.resourceType, out int currentValue))
+        if (player == null)
+        {
+            return;
+        }
+
+        int currentValue;
+        if (valueDefinition.type == UIValueType.Resource)
+        {
+            if (!player.TryGetResourceAmount(valueDefinition.resourceType, out currentValue))
+            {
+                return;
+            }
+        }
+        else if (valueDefinition.type == UIValueType.Population)
+        {
+            currentValue = player.ActiveVillagerCount;
+        }
+        else
         {
             return;
         }

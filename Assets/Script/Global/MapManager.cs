@@ -730,12 +730,22 @@ public class MapManager : MonoBehaviour
                 position,
                 Quaternion.Euler(0f, 0f, savedOutcrop.rotationZ),
                 transform);
-            outcropObject.transform.localScale = localScale;
+            outcropObject.transform.localScale = Vector3.one;
             OutcropInstance outcrop = outcropObject.GetComponent<OutcropInstance>();
             if (outcrop == null || !outcrop.Initialize(definition))
             {
                 Debug.LogError(
                     "Could not initialize restored outcrop '" + savedOutcrop.definitionId + "'.",
+                    outcropObject);
+                Destroy(outcropObject);
+                return false;
+            }
+
+            if (!outcrop.SetResourceScale(localScale))
+            {
+                Debug.LogError(
+                    "Could not restore resource scale or ground shadows for outcrop '"
+                    + savedOutcrop.definitionId + "'.",
                     outcropObject);
                 Destroy(outcropObject);
                 return false;
@@ -1148,6 +1158,39 @@ public class MapManager : MonoBehaviour
     public IEnumerable<Vector2Int> ClaimedHouseCells
     {
         get { return claimedHouseCells; }
+    }
+
+    public int CompletedHouseCount
+    {
+        get
+        {
+            HashSet<GameObject> completedHouses = new HashSet<GameObject>();
+            foreach (GameObject houseObject in completedHouseObjects.Values)
+            {
+                if (houseObject != null)
+                {
+                    completedHouses.Add(houseObject);
+                }
+            }
+
+            foreach (AvailableHouseRecord house in availableHouses)
+            {
+                if (house != null && house.houseObject != null)
+                {
+                    completedHouses.Add(house.houseObject);
+                }
+            }
+
+            foreach (AvailableHouseRecord house in claimedWorkplaceHouses.Values)
+            {
+                if (house != null && house.houseObject != null)
+                {
+                    completedHouses.Add(house.houseObject);
+                }
+            }
+
+            return completedHouses.Count;
+        }
     }
 
     public IReadOnlyList<CommunityStorage> CommunityStorages
@@ -4850,7 +4893,18 @@ public class MapManager : MonoBehaviour
                 random,
                 spawnSettings.scaleRange.x,
                 spawnSettings.scaleRange.y);
-            outcrop.transform.localScale *= scale;
+            if (!outcrop.SetResourceScale(new Vector3(
+                    spawnSettings.baseResourceScale.x * scale,
+                    spawnSettings.baseResourceScale.y * scale,
+                    scale)))
+            {
+                Debug.LogError(
+                    "Could not scale resources or refresh ground shadows for outcrop '"
+                    + definition.id + "'.",
+                    outcrop);
+                Destroy(outcrop.gameObject);
+                continue;
+            }
             bool foundPosition = false;
             Vector3 position = Vector3.zero;
             Quaternion rotation = Quaternion.identity;
@@ -5480,6 +5534,7 @@ public class MapManager : MonoBehaviour
                     this);
             }
         }
+        StopVillagerSummoning();
     }
 
     private void HandleRoadClick(Vector3 endpoint, Vector3 mouseWorldPosition)

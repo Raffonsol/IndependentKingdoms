@@ -241,6 +241,11 @@ public class ResourceObject : MonoBehaviour
             return false;
         }
 
+        if (!EnsureGroundShadow())
+        {
+            return false;
+        }
+
         ResourceObjectStageDefinition stageDefinition = definition.stages[stage - 1];
         if (stageDefinition.visuals == null
             || stageDefinition.outputs == null
@@ -454,6 +459,57 @@ public class ResourceObject : MonoBehaviour
         }
     }
 
+    private bool EnsureGroundShadow()
+    {
+        if (groundShadow == null)
+        {
+            groundShadow = GetComponentInChildren<GroundShadow>(true);
+        }
+
+        if (groundShadow == null)
+        {
+            GameObject shadowObject = new GameObject("GroundShadow");
+            shadowObject.transform.SetParent(transform, false);
+            groundShadow = shadowObject.AddComponent<GroundShadow>();
+        }
+
+        return groundShadow != null;
+    }
+
+    public bool RefreshGroundShadow()
+    {
+        if (definition == null
+            || currentStage < 1
+            || currentStage > definition.stages.Length)
+        {
+            return false;
+        }
+
+        ResourceObjectStageDefinition stageDefinition =
+            definition.stages[currentStage - 1];
+        if (stageDefinition == null
+            || stageDefinition.shadowSize.x <= 0f
+            || stageDefinition.shadowSize.y <= 0f)
+        {
+            return false;
+        }
+
+        if (stageDefinition.hasShadow && !EnsureGroundShadow())
+        {
+            return false;
+        }
+
+        if (groundShadow != null)
+        {
+            groundShadow.gameObject.SetActive(stageDefinition.hasShadow);
+        }
+
+        return !stageDefinition.hasShadow
+            || groundShadow.Configure(
+                stageDefinition.shadowSize,
+                definition.shadowOffset);
+    }
+
     private bool ConfigureStage(int stage, float elapsedGrowthSeconds)
     {
         ResourceObjectStageDefinition stageDefinition = definition.stages[stage - 1];
@@ -461,8 +517,12 @@ public class ResourceObject : MonoBehaviour
             || stageDefinition.visuals == null
             || stageDefinition.outputs == null
             || stageDefinition.shadowSize.x <= 0f
-            || stageDefinition.shadowSize.y <= 0f
-            || (stageDefinition.hasShadow && groundShadow == null))
+            || stageDefinition.shadowSize.y <= 0f)
+        {
+            return false;
+        }
+
+        if (stageDefinition.hasShadow && !EnsureGroundShadow())
         {
             return false;
         }
