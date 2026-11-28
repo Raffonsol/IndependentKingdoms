@@ -15,6 +15,7 @@ public class GameSaveSnapshot
     public GameSaveResourceAmount[] playerResources;
     public GameSaveVillager[] villagers;
     public GameSaveResourceObject[] resourceObjects;
+    public GameSaveEnvironmentObject[] environmentObjects;
     public GameSaveOutcrop[] outcrops;
     public GameSaveCommunityStorage[] communityStorages;
     public GameSaveRoad[] roads;
@@ -126,6 +127,19 @@ public class GameSaveResourceObject
 }
 
 [Serializable]
+public class GameSaveEnvironmentObject
+{
+    public string definitionId;
+    public int stageIndex;
+    public float growthElapsedSeconds;
+    public bool hasGridCell;
+    public GameSaveCell gridCell;
+    public GameSavePosition position;
+    public float rotationZ;
+    public GameSavePosition localScale;
+}
+
+[Serializable]
 public class GameSaveOutcrop
 {
     public string definitionId;
@@ -194,7 +208,7 @@ public class GameSaveCell
 
 public static class GameSaveManager
 {
-    private const int CurrentSaveVersion = 8;
+    private const int CurrentSaveVersion = 9;
     private const string SaveDirectoryName = "Saves";
     public const string DefaultSlotName = "default";
 
@@ -294,6 +308,7 @@ public static class GameSaveManager
             playerResources = CapturePlayerResources(player),
             villagers = CaptureVillagers(player),
             resourceObjects = CaptureResourceObjects(mapManager),
+            environmentObjects = CaptureEnvironmentObjects(mapManager),
             outcrops = CaptureOutcrops(mapManager),
             communityStorages = CaptureCommunityStorages(mapManager),
             roads = CaptureRoads(mapManager),
@@ -302,6 +317,7 @@ public static class GameSaveManager
 
         if (capturedSnapshot.villagers == null
             || capturedSnapshot.resourceObjects == null
+            || capturedSnapshot.environmentObjects == null
             || capturedSnapshot.outcrops == null
             || capturedSnapshot.communityStorages == null
             || capturedSnapshot.roads == null
@@ -413,6 +429,13 @@ public static class GameSaveManager
                 && !UpgradeVersion7Snapshot(loadedSnapshot))
             {
                 Debug.LogError("Could not upgrade version 7 game save: " + slotName);
+                return false;
+            }
+
+            if (loadedSnapshot != null && loadedSnapshot.version == 8
+                && !UpgradeVersion8Snapshot(loadedSnapshot))
+            {
+                Debug.LogError("Could not upgrade version 8 game save: " + slotName);
                 return false;
             }
 
@@ -711,6 +734,13 @@ public static class GameSaveManager
         }
 
         snapshot.outcrops = new GameSaveOutcrop[0];
+        snapshot.version = 8;
+        return true;
+    }
+
+    private static bool UpgradeVersion8Snapshot(GameSaveSnapshot snapshot)
+    {
+        snapshot.environmentObjects = new GameSaveEnvironmentObject[0];
         snapshot.version = CurrentSaveVersion;
         return true;
     }
@@ -1594,6 +1624,62 @@ public static class GameSaveManager
         return savedObjects;
     }
 
+    private static GameSaveEnvironmentObject[] CaptureEnvironmentObjects(
+        MapManager mapManager)
+    {
+        EnvironmentObject[] registeredObjects =
+            mapManager.GetRegisteredEnvironmentObjects();
+        List<EnvironmentObject> environmentObjects =
+            new List<EnvironmentObject>();
+        foreach (EnvironmentObject environmentObject in registeredObjects)
+        {
+            if (environmentObject != null)
+            {
+                environmentObjects.Add(environmentObject);
+            }
+        }
+
+        environmentObjects.Sort(CompareEnvironmentObjects);
+        GameSaveEnvironmentObject[] savedObjects =
+            new GameSaveEnvironmentObject[environmentObjects.Count];
+        for (int index = 0; index < environmentObjects.Count; index++)
+        {
+            EnvironmentObject environmentObject = environmentObjects[index];
+            savedObjects[index] = new GameSaveEnvironmentObject
+            {
+                definitionId = environmentObject.DefinitionId,
+                stageIndex = environmentObject.CurrentStage,
+                growthElapsedSeconds = environmentObject.GrowthElapsedSeconds,
+                hasGridCell = environmentObject.HasGridCell,
+                gridCell = CaptureCell(environmentObject.GridCell),
+                position = CapturePosition(environmentObject.transform.position),
+                rotationZ = environmentObject.transform.eulerAngles.z,
+                localScale = CapturePosition(environmentObject.transform.localScale)
+            };
+        }
+
+        return savedObjects;
+    }
+
+    private static int CompareEnvironmentObjects(
+        EnvironmentObject first,
+        EnvironmentObject second)
+    {
+        int definitionComparison = string.Compare(
+            first.DefinitionId,
+            second.DefinitionId,
+            StringComparison.Ordinal);
+        if (definitionComparison != 0)
+        {
+            return definitionComparison;
+        }
+
+        int xComparison = first.GridCell.x.CompareTo(second.GridCell.x);
+        return xComparison != 0
+            ? xComparison
+            : first.GridCell.y.CompareTo(second.GridCell.y);
+    }
+
     private static GameSaveOutcrop[] CaptureOutcrops(MapManager mapManager)
     {
         OutcropInstance[] outcrops = mapManager.GetRegisteredOutcropInstances();
@@ -1805,6 +1891,7 @@ public static class GameSaveManager
             || snapshot.playerResources == null
             || snapshot.villagers == null
             || snapshot.resourceObjects == null
+            || snapshot.environmentObjects == null
             || snapshot.outcrops == null
             || snapshot.communityStorages == null
             || snapshot.roads == null
@@ -2013,6 +2100,46 @@ public static class GameSaveManager
                 {
                     return false;
                 }
+            }
+        }
+
+        foreach (GameSaveEnvironmentObject environmentObject in snapshot.environmentObjects)
+        {
+            if (environmentObject == null
+                || string.IsNullOrWhiteSpace(environmentObject.definitionId)
+                || environmentObject.stageIndex < 1
+                || !environmentObject.hasGridCell
+                || !IsValidCell(environmentObject.gridCell)
+                || !IsValidPosition(environmentObject.position)
+                || !IsValidEnvironmentObjectTransform(environmentObject))
+            {
+                return false;
+            }
+
+            EnvironmentObjectDefinition definition =
+                FindEnvironmentObjectDefinition(
+                    gameData.environmentObjectDefinitions,
+                    environmentObject.definitionId);
+            if (definition == null
+                || definition.stages == null
+                || environmentObject.stageIndex < definition.initialStage
+                || environmentObject.stageIndex > definition.finalStage
+                || environmentObject.stageIndex > definition.stages.Length)
+            {
+                return false;
+            }
+
+            EnvironmentObjectStageDefinition stage =
+                definition.stages[environmentObject.stageIndex - 1];
+            if (stage == null
+                || float.IsNaN(environmentObject.growthElapsedSeconds)
+                || float.IsInfinity(environmentObject.growthElapsedSeconds)
+                || environmentObject.growthElapsedSeconds < 0f
+                || (environmentObject.stageIndex == definition.finalStage
+                    ? environmentObject.growthElapsedSeconds != 0f
+                    : environmentObject.growthElapsedSeconds >= stage.secondsToNextStage))
+            {
+                return false;
             }
         }
 
@@ -2421,6 +2548,27 @@ public static class GameSaveManager
         return null;
     }
 
+    private static EnvironmentObjectDefinition FindEnvironmentObjectDefinition(
+        EnvironmentObjectDefinition[] definitions,
+        string id)
+    {
+        if (definitions == null || string.IsNullOrWhiteSpace(id))
+        {
+            return null;
+        }
+
+        foreach (EnvironmentObjectDefinition definition in definitions)
+        {
+            if (definition != null
+                && string.Equals(definition.id, id, StringComparison.Ordinal))
+            {
+                return definition;
+            }
+        }
+
+        return null;
+    }
+
     private static bool IsValidAmountArray(GameSaveAmount[] amounts, Type enumType)
     {
         if (amounts == null)
@@ -2526,6 +2674,16 @@ public static class GameSaveManager
             && IsValidPosition(resourceObject.localScale)
             && resourceObject.localScale.x != 0f
             && resourceObject.localScale.y != 0f;
+    }
+
+    private static bool IsValidEnvironmentObjectTransform(
+        GameSaveEnvironmentObject environmentObject)
+    {
+        return !float.IsNaN(environmentObject.rotationZ)
+            && !float.IsInfinity(environmentObject.rotationZ)
+            && IsValidPosition(environmentObject.localScale)
+            && environmentObject.localScale.x != 0f
+            && environmentObject.localScale.y != 0f;
     }
 
     private static bool IsValidPerson(GameSavePerson person)

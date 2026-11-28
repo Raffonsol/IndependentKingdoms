@@ -1,0 +1,60 @@
+{
+    "environmentObjects": [
+        {
+            "id": "cliff",
+            "spawnSettings": {
+                "count": 30,
+                "edgePadding": 20,
+                "minimumSpacing": 30,
+                "placementAttemptsPerObject": 8,
+                "randomizeRotation": false,
+                "visualOffset": { "x": 0, "y": 0 },
+                "scaleRange": { "x": 2, "y": 2 },
+                "randomSeed": 0,
+                "runtimeSpawning": {
+                    "spawnIntervalSeconds": 0,
+                    "maximumTotalAmount": 0
+                }
+            },
+            "occupancyMode": "ConfiguredCells",
+            "sortingAnchorOffset": { "x": 0, "y": 0 },
+            "sortingLayerName": "Everything",
+            "initialStage": 1,
+            "finalStage": 1,
+            "stages": [
+                {
+                    "shadowSpriteName": "cliff_shadow",
+                    "visuals": [
+                        {
+                            "spriteName": "cliff_body",
+                            "color": "#B0B0B0",
+                            "sortingOrder": 0
+                        }
+                    ],
+                    "occupancyMask": {
+                        "originOffset": { "x": 1, "y": 4 },
+                        "rows": [
+                            ".................",
+                            "...............#.",
+                            "#..............#.",
+                            "##............##.",
+                            "################.",
+                            ".################",
+                            ".###############.",
+                            "..#############..",
+                            "...############..",
+                            "....###########..",
+                            "....##########...",
+                            "....#########....",
+                            ".....########....",
+                            ".....#######.....",
+                            ".......####......",
+                            ".......###......."
+                        ]
+                    },
+                    "secondsToNextStage": 0
+                }
+            ]
+        }
+    ]
+}

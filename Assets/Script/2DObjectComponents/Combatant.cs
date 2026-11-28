@@ -741,7 +741,12 @@ public abstract class Combatant : Mover
 
     protected virtual void PlayCombatAttackAnimation(float duration)
     {
-        PlayArmMotion(combatSettings.attackHitPositions, duration);
+        PlayArmMotion(GetCombatAttackMotionPositions(), duration);
+    }
+
+    protected virtual ArmMotionPoint[] GetCombatAttackMotionPositions()
+    {
+        return combatSettings.attackHitPositions.GetPositions(true);
     }
 
     protected virtual void CancelCombatAttackAnimation()

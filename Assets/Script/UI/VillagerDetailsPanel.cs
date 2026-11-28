@@ -10,6 +10,11 @@ public class VillagerDetailsPanel : MonoBehaviour
 
     private Villager villager;
 
+    public Villager SelectedVillager
+    {
+        get { return villager; }
+    }
+
     private void Awake()
     {
         if (detailsText == null)

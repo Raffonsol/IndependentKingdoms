@@ -1116,9 +1116,16 @@ public class Villager : Combatant
         MoveTo(position, arrivalDistance);
     }
 
-    internal void PlayForagingMotion(ArmMotionPoint[] positions, float duration)
+    internal void PlayForagingMotion(GenderedArmMotion motion, float duration)
     {
-        PlayArmMotion(positions, duration);
+        PlayArmMotion(motion.GetPositions(Person.isMale), duration);
+    }
+
+    protected override ArmMotionPoint[] GetCombatAttackMotionPositions()
+    {
+        return Person != null
+            ? GameData.Instance.combatSettings.attackHitPositions.GetPositions(Person.isMale)
+            : base.GetCombatAttackMotionPositions();
     }
 
     internal int GetResourceInventoryAmountForJob(ResourceType resourceType)
@@ -1234,7 +1241,9 @@ public class Villager : Combatant
             return true;
         }
 
-        PlayArmMotion(settings.handHitPositions, settings.handMotionDurationSeconds);
+        PlayArmMotion(
+            settings.handHitPositions.GetPositions(Person.isMale),
+            settings.handMotionDurationSeconds);
         gatheringResource.PlayShake(
             resourceType,
             hasAxe,
@@ -1336,15 +1345,15 @@ public class Villager : Combatant
         TeleportToPosition(entrancePosition, true);
     }
 
-    internal void PlayHomeWorkMotion(ArmMotionPoint[] positions, float duration)
+    internal void PlayHomeWorkMotion(GenderedArmMotion motion, float duration)
     {
-        PlayArmMotion(positions, duration);
+        PlayArmMotion(motion.GetPositions(Person.isMale), duration);
     }
 
     internal void PlayHouseHammerMotion()
     {
         PlayArmMotion(
-            houseSettings.hammerHitPositions,
+            houseSettings.hammerHitPositions.GetPositions(Person.isMale),
             houseSettings.hammerMotionDurationSeconds);
     }
 
@@ -2607,7 +2616,9 @@ public class Villager : Combatant
             return;
         }
 
-        PlayArmMotion(settings.handHitPositions, settings.handMotionDurationSeconds);
+        PlayArmMotion(
+            settings.handHitPositions.GetPositions(Person.isMale),
+            settings.handMotionDurationSeconds);
 
         gatheringResource.PlayShake(
             missingCost.resourceType,
@@ -2816,7 +2827,7 @@ public class Villager : Combatant
         if (hammeringTimer <= 0f)
         {
             PlayArmMotion(
-                houseSettings.hammerHitPositions,
+                houseSettings.hammerHitPositions.GetPositions(Person.isMale),
                 houseSettings.hammerMotionDurationSeconds);
 
             hammeringTimer = houseSettings.hammerPauseDurationSeconds;

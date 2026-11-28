@@ -46,6 +46,14 @@ public class MapManager : MonoBehaviour
         return result;
     }
 
+    public EnvironmentObject[] GetRegisteredEnvironmentObjects()
+    {
+        EnvironmentObject[] result =
+            new EnvironmentObject[registeredEnvironmentObjects.Count];
+        registeredEnvironmentObjects.CopyTo(result);
+        return result;
+    }
+
     public OutcropInstance[] GetRegisteredOutcropInstances()
     {
         return outcropInstances.ToArray();
@@ -235,6 +243,10 @@ public class MapManager : MonoBehaviour
         new Dictionary<Vector2Int, HashSet<ResourceObject>>();
     private readonly HashSet<ResourceObject> registeredResourceObjects =
         new HashSet<ResourceObject>();
+    private readonly Dictionary<Vector2Int, HashSet<EnvironmentObject>> environmentObjectsByCell =
+        new Dictionary<Vector2Int, HashSet<EnvironmentObject>>();
+    private readonly HashSet<EnvironmentObject> registeredEnvironmentObjects =
+        new HashSet<EnvironmentObject>();
     private readonly List<OutcropInstance> outcropInstances =
         new List<OutcropInstance>();
     private readonly Dictionary<ResourceObject, Villager> resourceReservations =
@@ -265,6 +277,12 @@ public class MapManager : MonoBehaviour
         new Dictionary<ResourceObjectDefinition, float>();
     private readonly HashSet<ResourceObjectDefinition> loggedRuntimeSpawnPositionFailures =
         new HashSet<ResourceObjectDefinition>();
+    private readonly List<EnvironmentObjectDefinition> runtimeEnvironmentSpawnDefinitions =
+        new List<EnvironmentObjectDefinition>();
+    private readonly Dictionary<EnvironmentObjectDefinition, float> runtimeEnvironmentSpawnTimers =
+        new Dictionary<EnvironmentObjectDefinition, float>();
+    private readonly HashSet<EnvironmentObjectDefinition> loggedRuntimeEnvironmentSpawnPositionFailures =
+        new HashSet<EnvironmentObjectDefinition>();
     private readonly System.Random runtimeSpawnRandom = new System.Random();
     private readonly Dictionary<CommunityStorage, Dictionary<ResourceType, List<GameObject>>>
         communityStorageIconInstances =
@@ -272,6 +290,7 @@ public class MapManager : MonoBehaviour
 
     [SerializeField] private Vector2 mapSize = new Vector2(100f, 100f);
     [SerializeField] private GameObject resourceObjectPrefab;
+    [SerializeField] private GameObject environmentObjectPrefab;
     [SerializeField] private GameObject productionProgressBarPrefab;
 
     private MapSettings settings;
@@ -296,7 +315,9 @@ public class MapManager : MonoBehaviour
     {
         SpawnResourceObjects();
         SpawnOutcrops();
+        SpawnEnvironmentObjects();
         InitializeRuntimeResourceSpawning();
+        InitializeRuntimeEnvironmentSpawning();
         if (GameSaveManager.HasPendingLoad)
         {
             StartCoroutine(RestorePendingGameAfterInitialization());
@@ -317,6 +338,7 @@ public class MapManager : MonoBehaviour
         if (snapshot == null
             || snapshot.roads == null
             || snapshot.resourceObjects == null
+            || snapshot.environmentObjects == null
             || snapshot.outcrops == null
             || snapshot.communityStorages == null)
         {
@@ -329,6 +351,12 @@ public class MapManager : MonoBehaviour
         foreach (ResourceObject resourceObject in existingResources)
         {
             RemoveResourceObjectWithoutYield(resourceObject);
+        }
+
+        EnvironmentObject[] existingEnvironmentObjects = GetRegisteredEnvironmentObjects();
+        foreach (EnvironmentObject environmentObject in existingEnvironmentObjects)
+        {
+            UnregisterEnvironmentObject(environmentObject);
         }
 
         outcropInstances.Clear();
@@ -352,12 +380,14 @@ public class MapManager : MonoBehaviour
         if (!RestoreRoads(snapshot.roads)
             || !RestoreResourceObjects(snapshot.resourceObjects)
             || !RestoreOutcrops(snapshot.outcrops)
+            || !RestoreEnvironmentObjects(snapshot.environmentObjects)
             || !RestoreCommunityStorages(snapshot.communityStorages))
         {
             return false;
         }
 
         ResetRuntimeResourceSpawnTimers();
+        ResetRuntimeEnvironmentSpawnTimers();
         return true;
     }
 
@@ -625,7 +655,8 @@ public class MapManager : MonoBehaviour
                 || !TryParseCell(savedObject.gridCell, out Vector2Int cell)
                 || !TryParseSavePosition(savedObject.position, out Vector3 position)
                 || roadCells.Contains(cell)
-                || resourceObjectsByCell.ContainsKey(cell))
+                || resourceObjectsByCell.ContainsKey(cell)
+                || environmentObjectsByCell.ContainsKey(cell))
             {
                 Debug.LogError("A saved resource object contains invalid or overlapping placement data.", this);
                 return false;
@@ -873,6 +904,7 @@ public class MapManager : MonoBehaviour
 
                     if (roadCells.Contains(cell)
                         || resourceObjectsByCell.ContainsKey(cell)
+                        || environmentObjectsByCell.ContainsKey(cell)
                         || claimedHouseCells.Contains(cell)
                         || communityStorageCells.Contains(cell)
                         || IsOccupiedByStartedHouse(cell))
@@ -908,6 +940,93 @@ public class MapManager : MonoBehaviour
                 PathfindingRevision++;
                 ResourceAvailabilityRevision++;
             }
+        }
+
+        return true;
+    }
+
+    private bool RestoreEnvironmentObjects(GameSaveEnvironmentObject[] savedObjects)
+    {
+        foreach (GameSaveEnvironmentObject savedObject in savedObjects)
+        {
+            if (savedObject == null
+                || !savedObject.hasGridCell
+                || !TryParseCell(savedObject.gridCell, out Vector2Int cell)
+                || !TryParseSavePosition(savedObject.position, out Vector3 position)
+                || IsCellOccupiedForResourceSpawn(cell, false))
+            {
+                Debug.LogError(
+                    "A saved environment object contains invalid or overlapping placement data.",
+                    this);
+                return false;
+            }
+
+            EnvironmentObjectDefinition definition =
+                FindEnvironmentObjectDefinition(savedObject.definitionId);
+            GameObject prefab = definition != null ? GetEnvironmentObjectPrefab() : null;
+            if (definition == null || prefab == null)
+            {
+                Debug.LogError(
+                    "Could not resolve saved environment object '"
+                    + savedObject.definitionId + "'.",
+                    this);
+                return false;
+            }
+
+            Vector3 localScale = new Vector3(
+                savedObject.localScale.x,
+                savedObject.localScale.y,
+                savedObject.localScale.z);
+            if (!TryCreateEnvironmentObject(
+                    definition,
+                    prefab,
+                    position,
+                    Quaternion.Euler(0f, 0f, savedObject.rotationZ),
+                    true,
+                    localScale,
+                    1f,
+                    out EnvironmentObject environmentObject,
+                    savedObject.stageIndex,
+                    savedObject.growthElapsedSeconds))
+            {
+                return false;
+            }
+
+            if (!environmentObject.TryGetOccupiedGridCells(
+                    settings.gridCellSize,
+                    out Vector2Int[] occupiedCells,
+                    cell))
+            {
+                Debug.LogError(
+                    "Could not calculate occupied cells for restored environment object.",
+                    environmentObject);
+                Destroy(environmentObject.gameObject);
+                return false;
+            }
+
+            foreach (Vector2Int occupiedCell in occupiedCells)
+            {
+                if (IsCellOccupiedForResourceSpawn(occupiedCell, false))
+                {
+                    Debug.LogError(
+                        "A saved environment object overlaps another occupied map cell.",
+                        environmentObject);
+                    Destroy(environmentObject.gameObject);
+                    return false;
+                }
+            }
+
+            if (!TryRegisterEnvironmentObject(environmentObject, cell))
+            {
+                Debug.LogError(
+                    "Could not register restored environment object '"
+                    + savedObject.definitionId + "' across its occupied cells.",
+                    environmentObject);
+                Destroy(environmentObject.gameObject);
+                return false;
+            }
+
+            PathfindingRevision++;
         }
 
         return true;
@@ -983,6 +1102,7 @@ public class MapManager : MonoBehaviour
                     Vector2Int cell = new Vector2Int(origin.x + x, origin.y + y);
                     if (roadCells.Contains(cell)
                         || resourceObjectsByCell.ContainsKey(cell)
+                        || environmentObjectsByCell.ContainsKey(cell)
                         || !communityStorageCells.Add(cell))
                     {
                         Debug.LogError("Saved community storage overlaps an occupied map cell.", storageObject);
@@ -1076,6 +1196,27 @@ public class MapManager : MonoBehaviour
         return null;
     }
 
+    private EnvironmentObjectDefinition FindEnvironmentObjectDefinition(string id)
+    {
+        EnvironmentObjectDefinition[] definitions =
+            GameData.Instance.environmentObjectDefinitions;
+        if (definitions == null || string.IsNullOrWhiteSpace(id))
+        {
+            return null;
+        }
+
+        foreach (EnvironmentObjectDefinition definition in definitions)
+        {
+            if (definition != null
+                && string.Equals(definition.id, id, StringComparison.Ordinal))
+            {
+                return definition;
+            }
+        }
+
+        return null;
+    }
+
     private static bool TryParseCell(GameSaveCell savedCell, out Vector2Int cell)
     {
         cell = Vector2Int.zero;
@@ -1148,6 +1289,11 @@ public class MapManager : MonoBehaviour
     public IEnumerable<Vector2Int> OccupiedResourceCells
     {
         get { return resourceObjectsByCell.Keys; }
+    }
+
+    public IEnumerable<Vector2Int> OccupiedEnvironmentCells
+    {
+        get { return environmentObjectsByCell.Keys; }
     }
 
     public IEnumerable<Vector2Int> RoadCells
@@ -2169,6 +2315,11 @@ public class MapManager : MonoBehaviour
             && !IsCellBlocked(cell);
     }
 
+    public bool IsCellOccupiedByMapObject(Vector2Int cell)
+    {
+        return IsResourceCellOccupied(cell) || IsEnvironmentCellOccupied(cell);
+    }
+
     public bool TryGetNearestAvailableCellPosition(
         Vector2Int originCell,
         bool excludeOriginCell,
@@ -2594,7 +2745,7 @@ public class MapManager : MonoBehaviour
 
     private bool IsCellBlocked(Vector2Int cell)
     {
-        return IsResourceCellOccupied(cell)
+        return IsCellOccupiedByMapObject(cell)
             || communityStorageCells.Contains(cell)
             || IsOccupiedByStartedHouse(cell);
     }
@@ -2605,6 +2756,14 @@ public class MapManager : MonoBehaviour
                 cell,
                 out HashSet<ResourceObject> resources)
             && resources.Count > 0;
+    }
+
+    private bool IsEnvironmentCellOccupied(Vector2Int cell)
+    {
+        return environmentObjectsByCell.TryGetValue(
+                cell,
+                out HashSet<EnvironmentObject> environmentObjects)
+            && environmentObjects.Count > 0;
     }
 
     private void RefreshCommunityStorageIcons(
@@ -2980,6 +3139,165 @@ public class MapManager : MonoBehaviour
         }
     }
 
+    public bool TryGetEnvironmentObjectAtCell(
+        Vector2Int cell,
+        out EnvironmentObject environmentObject)
+    {
+        environmentObject = null;
+        if (!environmentObjectsByCell.TryGetValue(
+                cell,
+                out HashSet<EnvironmentObject> environmentObjects))
+        {
+            return false;
+        }
+
+        foreach (EnvironmentObject candidate in environmentObjects)
+        {
+            if (candidate != null)
+            {
+                environmentObject = candidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool TryRegisterEnvironmentObject(
+        EnvironmentObject environmentObject,
+        Vector2Int? anchorCell = null)
+    {
+        if (environmentObject == null
+            || settings == null
+            || settings.gridCellSize <= 0f)
+        {
+            return false;
+        }
+
+        Vector2Int anchor = anchorCell.HasValue
+            ? anchorCell.Value
+            : WorldPositionToGridCell(environmentObject.transform.position, settings.gridCellSize);
+        if (!environmentObject.TryGetOccupiedGridCells(
+                settings.gridCellSize,
+                out Vector2Int[] occupiedCells,
+                anchor))
+        {
+            return false;
+        }
+
+        environmentObject.SetGridCells(anchor, occupiedCells);
+        registeredEnvironmentObjects.Add(environmentObject);
+        foreach (Vector2Int cell in occupiedCells)
+        {
+            AddEnvironmentObjectToCell(cell, environmentObject);
+        }
+
+        return true;
+    }
+
+    private bool UpdateEnvironmentObjectCells(EnvironmentObject environmentObject)
+    {
+        if (environmentObject == null
+            || settings == null
+            || settings.gridCellSize <= 0f
+            || !registeredEnvironmentObjects.Contains(environmentObject))
+        {
+            return false;
+        }
+
+        Vector2Int anchor = WorldPositionToGridCell(
+            environmentObject.transform.position,
+            settings.gridCellSize);
+        if (!environmentObject.TryGetOccupiedGridCells(
+                settings.gridCellSize,
+                out Vector2Int[] newCells,
+                anchor))
+        {
+            return false;
+        }
+
+        List<Vector2Int> previousCells =
+            new List<Vector2Int>(environmentObject.OccupiedGridCells);
+        environmentObject.SetGridCells(anchor, newCells);
+        bool changed = previousCells.Count != newCells.Length;
+        if (!changed)
+        {
+            foreach (Vector2Int cell in previousCells)
+            {
+                if (!ArrayContains(newCells, cell))
+                {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+
+        foreach (Vector2Int cell in previousCells)
+        {
+            RemoveEnvironmentObjectFromCell(cell, environmentObject);
+        }
+
+        foreach (Vector2Int cell in newCells)
+        {
+            AddEnvironmentObjectToCell(cell, environmentObject);
+        }
+
+        if (changed)
+        {
+            PathfindingRevision++;
+        }
+
+        return changed;
+    }
+
+    private void AddEnvironmentObjectToCell(
+        Vector2Int cell,
+        EnvironmentObject environmentObject)
+    {
+        if (!environmentObjectsByCell.TryGetValue(
+                cell,
+                out HashSet<EnvironmentObject> environmentObjects))
+        {
+            environmentObjects = new HashSet<EnvironmentObject>();
+            environmentObjectsByCell.Add(cell, environmentObjects);
+        }
+
+        environmentObjects.Add(environmentObject);
+    }
+
+    private void RemoveEnvironmentObjectFromCell(
+        Vector2Int cell,
+        EnvironmentObject environmentObject)
+    {
+        if (environmentObjectsByCell.TryGetValue(
+                cell,
+                out HashSet<EnvironmentObject> environmentObjects))
+        {
+            environmentObjects.Remove(environmentObject);
+            if (environmentObjects.Count == 0)
+            {
+                environmentObjectsByCell.Remove(cell);
+            }
+        }
+    }
+
+    private void UnregisterEnvironmentObject(EnvironmentObject environmentObject)
+    {
+        if (environmentObject == null
+            || !registeredEnvironmentObjects.Remove(environmentObject))
+        {
+            return;
+        }
+
+        foreach (Vector2Int cell in environmentObject.OccupiedGridCells)
+        {
+            RemoveEnvironmentObjectFromCell(cell, environmentObject);
+        }
+
+        PathfindingRevision++;
+        Destroy(environmentObject.gameObject);
+    }
+
     private void UnregisterOutcrop(OutcropInstance outcrop)
     {
         if (outcrop == null)
@@ -3128,6 +3446,17 @@ public class MapManager : MonoBehaviour
 
         UpdateResourceObjectCells(resourceObject);
         ResourceAvailabilityRevision++;
+    }
+
+    public void NotifyEnvironmentObjectChanged(EnvironmentObject environmentObject)
+    {
+        if (environmentObject == null
+            || !registeredEnvironmentObjects.Contains(environmentObject))
+        {
+            return;
+        }
+
+        UpdateEnvironmentObjectCells(environmentObject);
     }
 
     public bool TryGetClosestResourceObject(
@@ -4155,6 +4484,7 @@ public class MapManager : MonoBehaviour
                     || roadCells.Contains(cell)
                     || claimedHouseCells.Contains(cell)
                     || communityStorageCells.Contains(cell)
+                    || IsEnvironmentCellOccupied(cell)
                     || IsBlockingResourceObject(cell))
                 {
                     return false;
@@ -4316,6 +4646,59 @@ public class MapManager : MonoBehaviour
         }
 
         resourceObject = null;
+        return false;
+    }
+
+    private bool TryGetEnvironmentObjectOnRoadPath(
+        IReadOnlyList<Vector3> roadPath,
+        out EnvironmentObject environmentObject)
+    {
+        environmentObject = null;
+        if (roadPath == null
+            || roadPath.Count == 0
+            || settings == null
+            || settings.gridCellSize <= 0f)
+        {
+            return false;
+        }
+
+        foreach (Vector3 pathPoint in roadPath)
+        {
+            Vector2Int cell = WorldPositionToGridCell(pathPoint, settings.gridCellSize);
+            if (TryGetEnvironmentObjectAtCell(cell, out environmentObject))
+            {
+                return true;
+            }
+        }
+
+        for (int index = 0; index < roadPath.Count - 1; index++)
+        {
+            Vector2 start = roadPath[index];
+            Vector2 end = roadPath[index + 1];
+            foreach (KeyValuePair<Vector2Int, HashSet<EnvironmentObject>> occupiedCell
+                in environmentObjectsByCell)
+            {
+                if (!SegmentIntersectsCell(
+                        start,
+                        end,
+                        occupiedCell.Key,
+                        settings.gridCellSize))
+                {
+                    continue;
+                }
+
+                foreach (EnvironmentObject candidate in occupiedCell.Value)
+                {
+                    if (candidate != null)
+                    {
+                        environmentObject = candidate;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        environmentObject = null;
         return false;
     }
 
@@ -4497,12 +4880,17 @@ public class MapManager : MonoBehaviour
         roadCells.Clear();
         resourceObjectsByCell.Clear();
         registeredResourceObjects.Clear();
+        environmentObjectsByCell.Clear();
+        registeredEnvironmentObjects.Clear();
         outcropInstances.Clear();
         claimedHouseCells.Clear();
         communityStorageCells.Clear();
         communityStorages.Clear();
         activeConstructionSites.Clear();
         communityStorageIconInstances.Clear();
+        runtimeEnvironmentSpawnDefinitions.Clear();
+        runtimeEnvironmentSpawnTimers.Clear();
+        loggedRuntimeEnvironmentSpawnPositionFailures.Clear();
         loggedMissingCommunityStoragePrefab = false;
         housePlotQueue.Clear();
         claimedHousePlots.Clear();
@@ -4563,6 +4951,7 @@ public class MapManager : MonoBehaviour
     private void Update()
     {
         UpdateRuntimeResourceSpawning();
+        UpdateRuntimeEnvironmentSpawning();
         if (!IsWorldInteractionActive)
         {
             return;
@@ -4635,7 +5024,7 @@ public class MapManager : MonoBehaviour
             return;
         }
 
-        ResourceObjectSpawnSettings spawnSettings = definition.spawnSettings;
+        MapObjectSpawnSettings spawnSettings = definition.spawnSettings;
         if (spawnSettings.count == 0)
         {
             return;
@@ -4798,6 +5187,226 @@ public class MapManager : MonoBehaviour
                 "Placed " + spawnedCount + " of " + spawnSettings.count
                 + " requested '" + definition.id
                 + "' resource objects. Increase the map size or placement attempts, or reduce minimum spacing.",
+                this);
+        }
+    }
+
+    private void SpawnEnvironmentObjects()
+    {
+        EnvironmentObjectDefinition[] definitions =
+            GameData.Instance.environmentObjectDefinitions;
+        if (definitions == null)
+        {
+            Debug.LogError(
+                "Environment object definitions could not be loaded from GameData.",
+                this);
+            return;
+        }
+
+        foreach (EnvironmentObjectDefinition definition in definitions)
+        {
+            SpawnEnvironmentObjects(definition);
+        }
+    }
+
+    private void SpawnEnvironmentObjects(EnvironmentObjectDefinition definition)
+    {
+        if (definition == null)
+        {
+            Debug.LogError("An environment object definition is missing.", this);
+            return;
+        }
+
+        MapObjectSpawnSettings spawnSettings = definition.spawnSettings;
+        if (spawnSettings == null || spawnSettings.count == 0)
+        {
+            return;
+        }
+
+        if (mapSize.x <= 0f
+            || mapSize.y <= 0f
+            || spawnSettings.edgePadding < 0f
+            || spawnSettings.edgePadding * 2f >= mapSize.x
+            || spawnSettings.edgePadding * 2f >= mapSize.y
+            || spawnSettings.minimumSpacing < 0f
+            || spawnSettings.placementAttemptsPerObject < 1
+            || spawnSettings.scaleRange.x <= 0f
+            || spawnSettings.scaleRange.y < spawnSettings.scaleRange.x)
+        {
+            Debug.LogError(
+                "Environment object spawn settings are invalid for '"
+                + definition.id + "'.",
+                this);
+            return;
+        }
+
+        GameObject prefab = GetEnvironmentObjectPrefab();
+        if (prefab == null || prefab.GetComponent<EnvironmentObject>() == null)
+        {
+            Debug.LogError(
+                "Environment object '" + definition.id
+                + "' requires the environment object prefab with an EnvironmentObject component.",
+                this);
+            return;
+        }
+
+        if (settings == null || settings.gridCellSize <= 0f)
+        {
+            Debug.LogError(
+                "A positive gridCellSize is required to place environment objects.",
+                this);
+            return;
+        }
+
+        System.Random random = new System.Random(
+            spawnSettings.randomSeed == 0
+                ? Environment.TickCount
+                : spawnSettings.randomSeed);
+        float gridCellSize = settings.gridCellSize;
+        Vector2 halfMapSize = mapSize * 0.5f;
+        Vector2 spawnCenter = transform.position;
+        float minX = spawnCenter.x - halfMapSize.x + spawnSettings.edgePadding;
+        float maxX = spawnCenter.x + halfMapSize.x - spawnSettings.edgePadding;
+        float minY = spawnCenter.y - halfMapSize.y + spawnSettings.edgePadding;
+        float maxY = spawnCenter.y + halfMapSize.y - spawnSettings.edgePadding;
+        int minCellX = Mathf.CeilToInt(minX / gridCellSize);
+        int maxCellX = Mathf.FloorToInt(maxX / gridCellSize);
+        int minCellY = Mathf.CeilToInt(minY / gridCellSize);
+        int maxCellY = Mathf.FloorToInt(maxY / gridCellSize);
+        if (minCellX > maxCellX || minCellY > maxCellY)
+        {
+            Debug.LogError(
+                "The map is too small to contain grid cells for environment object '"
+                + definition.id + "'.",
+                this);
+            return;
+        }
+
+        float minimumDistanceSquared =
+            spawnSettings.minimumSpacing * spawnSettings.minimumSpacing;
+        List<Vector3> existingObjectPositions = new List<Vector3>();
+        foreach (ResourceObject resourceObject in registeredResourceObjects)
+        {
+            if (resourceObject != null)
+            {
+                existingObjectPositions.Add(resourceObject.transform.position);
+            }
+        }
+
+        foreach (EnvironmentObject environmentObject in registeredEnvironmentObjects)
+        {
+            if (environmentObject != null)
+            {
+                existingObjectPositions.Add(environmentObject.transform.position);
+            }
+        }
+
+        int spawnedCount = 0;
+        for (int objectIndex = 0; objectIndex < spawnSettings.count; objectIndex++)
+        {
+            bool foundPosition = false;
+            Vector2Int cell = Vector2Int.zero;
+            Vector3 cellPosition = Vector3.zero;
+
+            for (int attempt = 0;
+                attempt < spawnSettings.placementAttemptsPerObject;
+                attempt++)
+            {
+                cell = new Vector2Int(
+                    random.Next(minCellX, maxCellX + 1),
+                    random.Next(minCellY, maxCellY + 1));
+                if (IsCellOccupiedForResourceSpawn(cell))
+                {
+                    continue;
+                }
+
+                cellPosition = GridCellToGridIntersectionPosition(cell, gridCellSize);
+                cellPosition.z = transform.position.z;
+                bool isTooClose = false;
+                foreach (Vector3 existingPosition in existingObjectPositions)
+                {
+                    if ((cellPosition - existingPosition).sqrMagnitude
+                        < minimumDistanceSquared)
+                    {
+                        isTooClose = true;
+                        break;
+                    }
+                }
+
+                if (!isTooClose)
+                {
+                    foundPosition = true;
+                    break;
+                }
+            }
+
+            if (!foundPosition)
+            {
+                continue;
+            }
+
+            float rotation = spawnSettings.randomizeRotation
+                ? RandomRange(random, 0f, 360f)
+                : 0f;
+            float scale = RandomRange(
+                random,
+                spawnSettings.scaleRange.x,
+                spawnSettings.scaleRange.y);
+            int stage = random.Next(definition.initialStage, definition.finalStage + 1);
+            if (!TryCreateEnvironmentObject(
+                    definition,
+                    prefab,
+                    cellPosition,
+                    Quaternion.Euler(0f, 0f, rotation),
+                    false,
+                    Vector3.zero,
+                    scale,
+                    out EnvironmentObject environmentObject,
+                    stage))
+            {
+                continue;
+            }
+
+            if (!environmentObject.TryGetOccupiedGridCells(
+                    gridCellSize,
+                    out Vector2Int[] occupiedCells,
+                    cell))
+            {
+                Debug.LogError(
+                    "Could not calculate occupied cells for environment object '"
+                    + definition.id + "'.",
+                    environmentObject);
+                Destroy(environmentObject.gameObject);
+                continue;
+            }
+
+            bool overlaps = false;
+            foreach (Vector2Int occupiedCell in occupiedCells)
+            {
+                if (IsCellOccupiedForResourceSpawn(occupiedCell))
+                {
+                    overlaps = true;
+                    break;
+                }
+            }
+
+            if (overlaps || !TryRegisterEnvironmentObject(environmentObject, cell))
+            {
+                Destroy(environmentObject.gameObject);
+                continue;
+            }
+
+            PathfindingRevision++;
+            existingObjectPositions.Add(environmentObject.transform.position);
+            spawnedCount++;
+        }
+
+        if (spawnedCount < spawnSettings.count)
+        {
+            Debug.LogWarning(
+                "Placed " + spawnedCount + " of " + spawnSettings.count
+                + " requested environment objects for '" + definition.id
+                + "'. Increase placement attempts or reduce count/spacing.",
                 this);
         }
     }
@@ -5074,7 +5683,7 @@ public class MapManager : MonoBehaviour
     {
         foreach (ResourceObjectDefinition definition in runtimeSpawnDefinitions)
         {
-            ResourceObjectRuntimeSpawningSettings runtimeSettings =
+            MapObjectRuntimeSpawningSettings runtimeSettings =
                 definition.spawnSettings.runtimeSpawning;
             float timeRemaining = runtimeSpawnTimers[definition] - Time.deltaTime;
             if (timeRemaining > 0f)
@@ -5088,9 +5697,184 @@ public class MapManager : MonoBehaviour
         }
     }
 
+    private void InitializeRuntimeEnvironmentSpawning()
+    {
+        runtimeEnvironmentSpawnDefinitions.Clear();
+        runtimeEnvironmentSpawnTimers.Clear();
+        loggedRuntimeEnvironmentSpawnPositionFailures.Clear();
+
+        EnvironmentObjectDefinition[] definitions =
+            GameData.Instance.environmentObjectDefinitions;
+        if (definitions == null)
+        {
+            return;
+        }
+
+        foreach (EnvironmentObjectDefinition definition in definitions)
+        {
+            if (definition == null
+                || definition.spawnSettings == null
+                || definition.spawnSettings.runtimeSpawning == null
+                || definition.spawnSettings.runtimeSpawning.maximumTotalAmount == 0)
+            {
+                continue;
+            }
+
+            runtimeEnvironmentSpawnDefinitions.Add(definition);
+            runtimeEnvironmentSpawnTimers[definition] =
+                definition.spawnSettings.runtimeSpawning.spawnIntervalSeconds;
+        }
+    }
+
+    private void ResetRuntimeEnvironmentSpawnTimers()
+    {
+        foreach (EnvironmentObjectDefinition definition in runtimeEnvironmentSpawnDefinitions)
+        {
+            runtimeEnvironmentSpawnTimers[definition] =
+                definition.spawnSettings.runtimeSpawning.spawnIntervalSeconds;
+        }
+    }
+
+    private void UpdateRuntimeEnvironmentSpawning()
+    {
+        foreach (EnvironmentObjectDefinition definition in runtimeEnvironmentSpawnDefinitions)
+        {
+            MapObjectRuntimeSpawningSettings runtimeSettings =
+                definition.spawnSettings.runtimeSpawning;
+            float timeRemaining =
+                runtimeEnvironmentSpawnTimers[definition] - Time.deltaTime;
+            if (timeRemaining > 0f)
+            {
+                runtimeEnvironmentSpawnTimers[definition] = timeRemaining;
+                continue;
+            }
+
+            runtimeEnvironmentSpawnTimers[definition] =
+                runtimeSettings.spawnIntervalSeconds;
+            TrySpawnRuntimeEnvironmentObject(definition, runtimeSettings);
+        }
+    }
+
+    private void TrySpawnRuntimeEnvironmentObject(
+        EnvironmentObjectDefinition definition,
+        MapObjectRuntimeSpawningSettings runtimeSettings)
+    {
+        int environmentObjectCount = 0;
+        foreach (EnvironmentObject environmentObject in registeredEnvironmentObjects)
+        {
+            if (environmentObject != null
+                && environmentObject.DefinitionId == definition.id)
+            {
+                environmentObjectCount++;
+            }
+        }
+
+        if (environmentObjectCount >= runtimeSettings.maximumTotalAmount)
+        {
+            return;
+        }
+
+        MapObjectSpawnSettings spawnSettings = definition.spawnSettings;
+        float gridCellSize = settings != null ? settings.gridCellSize : 0f;
+        if (spawnSettings == null
+            || settings == null
+            || gridCellSize <= 0f
+            || mapSize.x <= 0f
+            || mapSize.y <= 0f)
+        {
+            Debug.LogError(
+                "Cannot runtime-spawn environment object '" + definition.id
+                + "' because its map or spawn settings are invalid.",
+                this);
+            return;
+        }
+
+        if (!TryFindRuntimeObjectSpawnCell(
+                spawnSettings,
+                gridCellSize,
+                out Vector2Int cell,
+                out Vector3 position))
+        {
+            if (loggedRuntimeEnvironmentSpawnPositionFailures.Add(definition))
+            {
+                Debug.LogWarning(
+                    "Could not find an unoccupied cell for runtime-spawned environment object '"
+                    + definition.id + "'.",
+                    this);
+            }
+
+            return;
+        }
+
+        GameObject prefab = GetEnvironmentObjectPrefab();
+        if (prefab == null || prefab.GetComponent<EnvironmentObject>() == null)
+        {
+            Debug.LogError(
+                "Runtime-spawned environment object '" + definition.id
+                + "' requires the environment object prefab with an EnvironmentObject component.",
+                this);
+            return;
+        }
+
+        float rotation = spawnSettings.randomizeRotation
+            ? RandomRange(runtimeSpawnRandom, 0f, 360f)
+            : 0f;
+        float scale = RandomRange(
+            runtimeSpawnRandom,
+            spawnSettings.scaleRange.x,
+            spawnSettings.scaleRange.y);
+        int stage = runtimeSpawnRandom.Next(
+            definition.initialStage,
+            definition.finalStage + 1);
+        if (!TryCreateEnvironmentObject(
+                definition,
+                prefab,
+                position,
+                Quaternion.Euler(0f, 0f, rotation),
+                false,
+                Vector3.zero,
+                scale,
+                out EnvironmentObject gameEnvironmentObject,
+                stage))
+        {
+            return;
+        }
+
+        if (!gameEnvironmentObject.TryGetOccupiedGridCells(
+                gridCellSize,
+                out Vector2Int[] occupiedCells,
+                cell))
+        {
+            Debug.LogError(
+                "Could not calculate occupied cells for runtime environment object '"
+                + definition.id + "'.",
+                gameEnvironmentObject);
+            Destroy(gameEnvironmentObject.gameObject);
+            return;
+        }
+
+        foreach (Vector2Int occupiedCell in occupiedCells)
+        {
+            if (IsCellOccupiedForResourceSpawn(occupiedCell))
+            {
+                Destroy(gameEnvironmentObject.gameObject);
+                return;
+            }
+        }
+
+        if (!TryRegisterEnvironmentObject(gameEnvironmentObject, cell))
+        {
+            Destroy(gameEnvironmentObject.gameObject);
+            return;
+        }
+
+        PathfindingRevision++;
+        loggedRuntimeEnvironmentSpawnPositionFailures.Remove(definition);
+    }
+
     private void TrySpawnRuntimeResourceObject(
         ResourceObjectDefinition definition,
-        ResourceObjectRuntimeSpawningSettings runtimeSettings)
+        MapObjectRuntimeSpawningSettings runtimeSettings)
     {
         int resourceObjectCount = 0;
         foreach (ResourceObject resourceObject in registeredResourceObjects)
@@ -5106,7 +5890,7 @@ public class MapManager : MonoBehaviour
             return;
         }
 
-        ResourceObjectSpawnSettings spawnSettings = definition.spawnSettings;
+        MapObjectSpawnSettings spawnSettings = definition.spawnSettings;
         float gridCellSize = settings != null ? settings.gridCellSize : 0f;
         if (spawnSettings == null
             || settings == null
@@ -5121,7 +5905,7 @@ public class MapManager : MonoBehaviour
             return;
         }
 
-        if (!TryFindRuntimeResourceSpawnCell(
+        if (!TryFindRuntimeObjectSpawnCell(
                 spawnSettings,
                 gridCellSize,
                 out Vector2Int cell,
@@ -5202,8 +5986,8 @@ public class MapManager : MonoBehaviour
         loggedRuntimeSpawnPositionFailures.Remove(definition);
     }
 
-    private bool TryFindRuntimeResourceSpawnCell(
-        ResourceObjectSpawnSettings spawnSettings,
+    private bool TryFindRuntimeObjectSpawnCell(
+        MapObjectSpawnSettings spawnSettings,
         float gridCellSize,
         out Vector2Int cell,
         out Vector3 position)
@@ -5245,10 +6029,13 @@ public class MapManager : MonoBehaviour
         return false;
     }
 
-    private bool IsCellOccupiedForResourceSpawn(Vector2Int cell)
+    private bool IsCellOccupiedForResourceSpawn(
+        Vector2Int cell,
+        bool includeActors = true)
     {
         if (!IsCellInsideMap(cell)
             || resourceObjectsByCell.ContainsKey(cell)
+            || environmentObjectsByCell.ContainsKey(cell)
             || roadCells.Contains(cell)
             || claimedHouseCells.Contains(cell)
             || communityStorageCells.Contains(cell)
@@ -5274,7 +6061,7 @@ public class MapManager : MonoBehaviour
         }
 
         Player player = Player.Instance;
-        if (player != null)
+        if (includeActors && player != null)
         {
             foreach (VillagerRecord record in player.Villagers)
             {
@@ -5289,7 +6076,7 @@ public class MapManager : MonoBehaviour
         }
 
         MonsterManager monsterManager = MonsterManager.Instance;
-        if (monsterManager != null)
+        if (includeActors && monsterManager != null)
         {
             foreach (Monster monster in monsterManager.Monsters)
             {
@@ -5359,9 +6146,62 @@ public class MapManager : MonoBehaviour
         return true;
     }
 
+    private bool TryCreateEnvironmentObject(
+        EnvironmentObjectDefinition definition,
+        GameObject prefab,
+        Vector3 position,
+        Quaternion rotation,
+        bool useSavedLocalScale,
+        Vector3 savedLocalScale,
+        float scaleMultiplier,
+        out EnvironmentObject environmentObject,
+        int stage = 0,
+        float elapsedGrowthSeconds = 0f)
+    {
+        environmentObject = null;
+        GameObject environmentInstance =
+            Instantiate(prefab, position, rotation, transform);
+        if (useSavedLocalScale)
+        {
+            environmentInstance.transform.localScale = savedLocalScale;
+        }
+        else
+        {
+            environmentInstance.transform.localScale *= scaleMultiplier;
+        }
+
+        environmentObject = environmentInstance.GetComponent<EnvironmentObject>();
+        if (environmentObject == null)
+        {
+            Debug.LogError(
+                "Environment object prefab '" + definition.id
+                + "' is missing EnvironmentObject.",
+                environmentInstance);
+            Destroy(environmentInstance);
+            return false;
+        }
+
+        if (!environmentObject.Initialize(definition, stage, elapsedGrowthSeconds))
+        {
+            Debug.LogError(
+                "Could not initialize environment object '" + definition.id + "'.",
+                environmentInstance);
+            Destroy(environmentInstance);
+            environmentObject = null;
+            return false;
+        }
+
+        return true;
+    }
+
     private GameObject GetResourceObjectPrefab()
     {
         return resourceObjectPrefab;
+    }
+
+    private GameObject GetEnvironmentObjectPrefab()
+    {
+        return environmentObjectPrefab;
     }
 
     private static bool ApplyResourceObjectVisualOffset(
@@ -5828,6 +6668,15 @@ public class MapManager : MonoBehaviour
         {
             failureReason = "The road intersects an occupied resource cell ("
                 + blockingResource.Type + ").";
+            return false;
+        }
+
+        if (TryGetEnvironmentObjectOnRoadPath(
+                roadPath,
+                out EnvironmentObject blockingEnvironmentObject))
+        {
+            failureReason = "The road intersects environment object '"
+                + blockingEnvironmentObject.DefinitionId + "'.";
             return false;
         }
 

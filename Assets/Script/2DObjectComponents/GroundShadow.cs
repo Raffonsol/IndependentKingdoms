@@ -3,6 +3,7 @@ using UnityEngine;
 public class GroundShadow : MonoBehaviour
 {
     private const int CircleTextureSize = 64;
+    private const int ShadowSortingOrder = 0;
 
     private static Sprite circleSprite;
     private SpriteRenderer shadowRenderer;
@@ -40,6 +41,38 @@ public class GroundShadow : MonoBehaviour
         return true;
     }
 
+    public bool Configure(Sprite sprite, Vector2 worldOffset)
+    {
+        if (sprite == null)
+        {
+            Debug.LogError("A sprite is required for a custom ground shadow.", this);
+            return false;
+        }
+
+        if (!IsFinite(worldOffset.x) || !IsFinite(worldOffset.y))
+        {
+            Debug.LogError("Custom ground shadow position must be finite.", this);
+            return false;
+        }
+
+        if (!InitializeRenderer())
+        {
+            return false;
+        }
+
+        transform.localScale = Vector3.one;
+        Transform parentTransform = transform.parent;
+        Vector3 offset = new Vector3(worldOffset.x, worldOffset.y, 0f);
+        transform.localPosition = parentTransform != null
+            ? parentTransform.InverseTransformVector(offset)
+            : offset;
+        shadowRenderer.sprite = sprite;
+        shadowRenderer.color = Color.white;
+        shadowRenderer.sortingLayerName = "Ground";
+        shadowRenderer.sortingOrder = ShadowSortingOrder;
+        return true;
+    }
+
     private bool InitializeRenderer()
     {
         if (shadowRenderer == null)
@@ -65,7 +98,7 @@ public class GroundShadow : MonoBehaviour
         shadowRenderer.sprite = circleSprite;
         shadowRenderer.color = new Color(0f, 0f, 0f, 0.28f);
         shadowRenderer.sortingLayerName = "Ground";
-        shadowRenderer.sortingOrder = 0;
+        shadowRenderer.sortingOrder = ShadowSortingOrder;
         return true;
     }
 

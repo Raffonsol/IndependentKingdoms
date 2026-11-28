@@ -23,9 +23,7 @@ public class UIManager : MonoBehaviour
     [SerializeField] private GameObject[] buildingPrefabs;
     [SerializeField] private GameObject[] panels;
     [SerializeField] private int villagerDetailsPanelIndex = -1;
-    [SerializeField] private GameObject villagerJobAssignmentPanelPrefab;
     [SerializeField] private int villagerJobAssignmentPanelIndex = 2;
-    [SerializeField] private GameObject villagerInfoPanelPrefab;
     [SerializeField] private int villagerInfoPanelIndex = 4;
     [SerializeField] private GameObject topPanel;
     [SerializeField] private GameObject bottomPanel;
@@ -42,6 +40,7 @@ public class UIManager : MonoBehaviour
     [SerializeField] private ResourceHoverTooltip resourceHoverTooltipPrefab;
     [SerializeField] private ResourceHoverTooltip communityStorageHoverTooltipPrefab;
     [SerializeField] private HouseHoverTooltip houseHoverTooltipPrefab;
+    [SerializeField] private SkillHoverTooltip skillHoverTooltipPrefab;
     [SerializeField] private bool showDebugGrid;
     [SerializeField] private Color debugGridColor = new Color(0.1f, 0.85f, 1f, 0.55f);
     [SerializeField] private Color debugOccupiedCellFillColor = new Color(1f, 0.2f, 0.1f, 0.3f);
@@ -52,6 +51,8 @@ public class UIManager : MonoBehaviour
     private UISettings settings;
     private UnityEngine.Camera villagerTrackingCamera;
     private Canvas uiCanvas;
+    private SkillHoverTooltip activeSkillHoverTooltip;
+    private UIButton hoveredSkillButton;
     private readonly List<Image> villagerOffscreenIndicators = new List<Image>();
     private readonly List<Vector2> visibleIndicatorScreenPositions = new List<Vector2>();
     private readonly List<DamagePopupState> damagePopups = new List<DamagePopupState>();
@@ -59,6 +60,7 @@ public class UIManager : MonoBehaviour
     private bool loggedMissingVillagerIndicator;
     private bool loggedMissingVillagerCamera;
     private bool loggedMissingVillagerPlayer;
+    private bool loggedInvalidVillagerDetailsPanel;
     private bool loggedInvalidUICanvas;
     private bool loggedMissingDamagePopupCamera;
     private bool loggedMissingDamagePopupFont;
@@ -112,6 +114,142 @@ public class UIManager : MonoBehaviour
 
         Debug.LogError("No resource definition is configured for " + resourceType + ".", this);
         return null;
+    }
+
+    public void ShowSkillTooltip(string skillId, UIButton sourceButton)
+    {
+        if (sourceButton == null || string.IsNullOrWhiteSpace(skillId))
+        {
+            Debug.LogError("Cannot show a skill tooltip without a skill ID and source button.", this);
+            return;
+        }
+
+        hoveredSkillButton = sourceButton;
+        GameData gameData = GameData.Instance;
+        if (!gameData.TryGetSkillDefinition(skillId, out SkillDefinition skill))
+        {
+            Debug.LogError("No skill definition is configured for '" + skillId + "'.", this);
+            HideSkillTooltip(sourceButton);
+            return;
+        }
+
+        if (skillHoverTooltipPrefab == null)
+        {
+            Debug.LogError("A skill hover tooltip prefab is required.", this);
+            HideSkillTooltip(sourceButton);
+            return;
+        }
+
+        if (!TryGetUICanvas())
+        {
+            HideSkillTooltip(sourceButton);
+            return;
+        }
+
+        Sprite manaIcon = null;
+        int manaCost = 0;
+        if (skill.showManaCost)
+        {
+            Player player = Player.Instance;
+            manaIcon = GetResourceIcon(ResourceType.Mana);
+            if (player == null || player.SummonVillagerManaCost < 0 || manaIcon == null)
+            {
+                if (player == null || player.SummonVillagerManaCost < 0)
+                {
+                    Debug.LogError(
+                        "The summon skill tooltip requires a valid player mana cost.",
+                        this);
+                }
+
+                HideSkillTooltip(sourceButton);
+                return;
+            }
+
+            manaCost = player.SummonVillagerManaCost;
+        }
+
+        if (activeSkillHoverTooltip == null)
+        {
+            activeSkillHoverTooltip = Instantiate(
+                skillHoverTooltipPrefab,
+                uiCanvas.transform,
+                false);
+            if (activeSkillHoverTooltip == null)
+            {
+                Debug.LogError("Could not instantiate the skill hover tooltip.", this);
+                HideSkillTooltip(sourceButton);
+                return;
+            }
+
+            RectTransform tooltipRect = activeSkillHoverTooltip.transform as RectTransform;
+            if (tooltipRect == null || tooltipRect.rect.width <= 0f || tooltipRect.rect.height <= 0f)
+            {
+                Debug.LogError(
+                    "The skill hover tooltip prefab must have a RectTransform with positive dimensions.",
+                    activeSkillHoverTooltip);
+                Destroy(activeSkillHoverTooltip.gameObject);
+                activeSkillHoverTooltip = null;
+                HideSkillTooltip(sourceButton);
+                return;
+            }
+
+            tooltipRect.anchorMin = new Vector2(0.5f, 0.5f);
+            tooltipRect.anchorMax = new Vector2(0.5f, 0.5f);
+            tooltipRect.pivot = new Vector2(0.5f, 0f);
+            tooltipRect.localRotation = Quaternion.identity;
+            activeSkillHoverTooltip.gameObject.SetActive(false);
+        }
+
+        if (!activeSkillHoverTooltip.SetSkill(skill, manaIcon, manaCost))
+        {
+            HideSkillTooltip(sourceButton);
+            return;
+        }
+
+        RectTransform buttonRect = sourceButton.transform as RectTransform;
+        if (buttonRect == null)
+        {
+            Debug.LogError("A skill button must have a RectTransform.", sourceButton);
+            HideSkillTooltip(sourceButton);
+            return;
+        }
+
+        Vector3[] buttonCorners = new Vector3[4];
+        buttonRect.GetWorldCorners(buttonCorners);
+        Vector3 buttonTopCenter = (buttonCorners[1] + buttonCorners[2]) * 0.5f;
+        UnityEngine.Camera canvasCamera = uiCanvas.renderMode == RenderMode.ScreenSpaceOverlay
+            ? null
+            : uiCanvas.worldCamera != null ? uiCanvas.worldCamera : UnityEngine.Camera.main;
+        Vector2 screenPosition = RectTransformUtility.WorldToScreenPoint(
+            canvasCamera,
+            buttonTopCenter);
+        screenPosition.y += 8f;
+        if (!activeSkillHoverTooltip.TrySetScreenPosition(
+                uiCanvas,
+                screenPosition,
+                canvasCamera))
+        {
+            Debug.LogError("Could not position the skill hover tooltip on the Canvas.", this);
+            HideSkillTooltip(sourceButton);
+            return;
+        }
+
+        activeSkillHoverTooltip.transform.SetAsLastSibling();
+        activeSkillHoverTooltip.gameObject.SetActive(true);
+    }
+
+    public void HideSkillTooltip(UIButton sourceButton)
+    {
+        if (sourceButton == null || hoveredSkillButton != sourceButton)
+        {
+            return;
+        }
+
+        hoveredSkillButton = null;
+        if (activeSkillHoverTooltip != null && activeSkillHoverTooltip.gameObject.activeSelf)
+        {
+            activeSkillHoverTooltip.gameObject.SetActive(false);
+        }
     }
 
     public Sprite GetItemIcon(VillagerItemType itemType)
@@ -285,8 +423,6 @@ public class UIManager : MonoBehaviour
 
     private void Start()
     {
-        InitializeVillagerJobAssignmentPanel();
-        InitializeVillagerInfoPanel();
         CreateInitialResourceDisplays();
         HideUnusedVillagerIndicators(0);
     }
@@ -380,6 +516,13 @@ public class UIManager : MonoBehaviour
             return;
         }
 
+        Villager selectedVillager = null;
+        if (!showDebugGrid && !TryGetSelectedVillagerForIndicator(out selectedVillager))
+        {
+            HideUnusedVillagerIndicators(0);
+            return;
+        }
+
         if (villagerTrackingCamera == null)
         {
             villagerTrackingCamera = UnityEngine.Camera.main;
@@ -422,7 +565,9 @@ public class UIManager : MonoBehaviour
         foreach (VillagerRecord record in player.Villagers)
         {
             Villager villager = record != null ? record.Villager : null;
-            if (villager == null || !villager.isActiveAndEnabled)
+            if (villager == null
+                || !villager.isActiveAndEnabled
+                || (!showDebugGrid && villager != selectedVillager))
             {
                 continue;
             }
@@ -485,6 +630,50 @@ public class UIManager : MonoBehaviour
         HideUnusedVillagerIndicators(visibleIndicatorCount);
     }
 
+    private bool TryGetSelectedVillagerForIndicator(out Villager villager)
+    {
+        villager = null;
+        if (panels == null
+            || villagerDetailsPanelIndex < 0
+            || villagerDetailsPanelIndex >= panels.Length
+            || panels[villagerDetailsPanelIndex] == null)
+        {
+            if (!loggedInvalidVillagerDetailsPanel)
+            {
+                Debug.LogError(
+                    "Off-screen villager tracking requires a configured villager details panel.",
+                    this);
+                loggedInvalidVillagerDetailsPanel = true;
+            }
+
+            return false;
+        }
+
+        GameObject panelObject = panels[villagerDetailsPanelIndex];
+        if (!panelObject.activeInHierarchy)
+        {
+            return false;
+        }
+
+        VillagerDetailsPanel detailsPanel =
+            panelObject.GetComponentInChildren<VillagerDetailsPanel>(true);
+        if (detailsPanel == null)
+        {
+            if (!loggedInvalidVillagerDetailsPanel)
+            {
+                Debug.LogError(
+                    "The villager details panel must contain a VillagerDetailsPanel component.",
+                    panelObject);
+                loggedInvalidVillagerDetailsPanel = true;
+            }
+
+            return false;
+        }
+
+        villager = detailsPanel.SelectedVillager;
+        return villager != null && villager.isActiveAndEnabled;
+    }
+
     private void OnGUI()
     {
         if (!showDebugGrid || Event.current.type != EventType.Repaint)
@@ -512,7 +701,7 @@ public class UIManager : MonoBehaviour
         float maxY = mapCenter.y + mapSize.y * 0.5f;
         float gridCellSize = mapManager.GridCellSize;
         Color previousColor = GUI.color;
-        DrawOccupiedResourceCells(mapManager, mapCamera);
+        DrawOccupiedMapObjectCells(mapManager, mapCamera);
         DrawClaimedHouseCells(mapManager, mapCamera);
         DrawRoadCells(mapManager, mapCamera);
         GUI.color = debugGridColor;
@@ -539,7 +728,7 @@ public class UIManager : MonoBehaviour
         GUI.color = previousColor;
     }
 
-    private void DrawOccupiedResourceCells(MapManager mapManager, UnityEngine.Camera mapCamera)
+    private void DrawOccupiedMapObjectCells(MapManager mapManager, UnityEngine.Camera mapCamera)
     {
         Color previousColor = GUI.color;
         GUI.color = debugOccupiedCellFillColor;
@@ -548,6 +737,19 @@ public class UIManager : MonoBehaviour
         {
             if (!mapManager.TryGetResourceObjectAtCell(cell, out ResourceObject resourceObject)
                 || resourceObject == null)
+            {
+                continue;
+            }
+
+            DrawGridCellFill(mapManager, mapCamera, cell);
+        }
+
+        foreach (Vector2Int cell in mapManager.OccupiedEnvironmentCells)
+        {
+            if (!mapManager.TryGetEnvironmentObjectAtCell(
+                    cell,
+                    out EnvironmentObject environmentObject)
+                || environmentObject == null)
             {
                 continue;
             }
@@ -1129,6 +1331,26 @@ public class UIManager : MonoBehaviour
         panel.SetActive(!panel.activeSelf);
     }
 
+    public bool TryGetPanelIndex(GameObject panelObject, out int panelIndex)
+    {
+        panelIndex = -1;
+        if (panelObject == null || panels == null)
+        {
+            return false;
+        }
+
+        for (int index = 0; index < panels.Length; index++)
+        {
+            if (panels[index] == panelObject)
+            {
+                panelIndex = index;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public void ShowVillagerDetails(Villager villager)
     {
         if (villager == null)
@@ -1245,92 +1467,6 @@ public class UIManager : MonoBehaviour
         }
 
         return true;
-    }
-
-    private void InitializeVillagerInfoPanel()
-    {
-        if (villagerInfoPanelPrefab == null)
-        {
-            Debug.LogError("A villager information panel prefab is required.", this);
-            return;
-        }
-
-        if (panels == null
-            || villagerInfoPanelIndex < 0
-            || villagerInfoPanelIndex >= panels.Length)
-        {
-            Debug.LogError(
-                "Villager information panel index " + villagerInfoPanelIndex
-                + " is outside the configured panel array.",
-                this);
-            return;
-        }
-
-        if (panels[villagerInfoPanelIndex] != null)
-        {
-            Debug.LogError(
-                "The villager information panel array slot must be empty before initialization.",
-                this);
-            return;
-        }
-
-        Transform canvasTransform = transform.Find("Canvas");
-        if (canvasTransform == null)
-        {
-            Debug.LogError("The villager information panel requires a child Canvas.", this);
-            return;
-        }
-
-        GameObject panel = Instantiate(
-            villagerInfoPanelPrefab,
-            canvasTransform,
-            false);
-        panel.name = "VillagerInfoPanel";
-        panel.SetActive(false);
-        panels[villagerInfoPanelIndex] = panel;
-    }
-
-    private void InitializeVillagerJobAssignmentPanel()
-    {
-        if (villagerJobAssignmentPanelPrefab == null)
-        {
-            Debug.LogError("A villager job assignment panel prefab is required.", this);
-            return;
-        }
-
-        if (panels == null
-            || villagerJobAssignmentPanelIndex < 0
-            || villagerJobAssignmentPanelIndex >= panels.Length)
-        {
-            Debug.LogError(
-                "Villager job assignment panel index " + villagerJobAssignmentPanelIndex
-                + " is outside the configured panel array.",
-                this);
-            return;
-        }
-
-        if (panels[villagerJobAssignmentPanelIndex] != null)
-        {
-            Debug.LogError(
-                "The villager job assignment panel array slot must be empty before initialization.",
-                this);
-            return;
-        }
-
-        Transform canvasTransform = transform.Find("Canvas");
-        if (canvasTransform == null)
-        {
-            Debug.LogError("The villager job assignment panel requires a child Canvas.", this);
-            return;
-        }
-
-        GameObject panel = Instantiate(
-            villagerJobAssignmentPanelPrefab,
-            canvasTransform,
-            false);
-        panel.name = "VillagerJobAssignmentPanel";
-        panel.SetActive(false);
-        panels[villagerJobAssignmentPanelIndex] = panel;
     }
 
     public void SetRoadBuildingCursor(bool isRoadBuilding)

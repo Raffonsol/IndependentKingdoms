@@ -11,10 +11,16 @@
             "gatheringPauseDurationSeconds": 1.65,
             "resourceSearchRetrySeconds": 1,
             "handMotionDurationSeconds": 0.35,
-            "handHitPositions": [
-                { "x": 1, "y": 1, "z": 160 },
-                { "x": -0.4, "y": 1, "z": 260 }
-            ]
+            "handHitPositions": {
+                "male": [
+                    { "x": 1, "y": 1, "z": 160 },
+                    { "x": -0.4, "y": 1, "z": 260 }
+                ],
+                "female": [
+                    { "x": 1, "y": 1, "z": 160 },
+                    { "x": -0.4, "y": 1, "z": 260 }
+                ]
+            }
         },
         {
             "jobType": "Blacksmith",
@@ -42,10 +48,16 @@
             ],
             "handMotionDurationSeconds": 0.35,
             "workMotionIntervalSeconds": 1.65,
-            "handHitPositions": [
-                { "x": 1, "y": 1, "z": 160 },
-                { "x": -0.4, "y": 1, "z": 260 }
-            ]
+            "handHitPositions": {
+                "male": [
+                    { "x": 1, "y": 1, "z": 160 },
+                    { "x": -0.4, "y": 1, "z": 260 }
+                ],
+                "female": [
+                    { "x": 1, "y": 1, "z": 160 },
+                    { "x": -0.4, "y": 1, "z": 260 }
+                ]
+            }
         },
         {
             "jobType": "Lumberjack",
@@ -59,10 +71,16 @@
             "gatheringPauseDurationSeconds": 1.65,
             "resourceSearchRetrySeconds": 1,
             "handMotionDurationSeconds": 0.35,
-            "handHitPositions": [
-                { "x": 1, "y": 1, "z": 160 },
-                { "x": -0.4, "y": 1, "z": 260 }
-            ]
+            "handHitPositions": {
+                "male": [
+                    { "x": 1, "y": 1, "z": 160 },
+                    { "x": -0.4, "y": 1, "z": 260 }
+                ],
+                "female": [
+                    { "x": 1, "y": 1, "z": 160 },
+                    { "x": -0.4, "y": 1, "z": 260 }
+                ]
+            }
         },
         {
             "jobType": "Miner",
@@ -76,10 +94,16 @@
             "gatheringPauseDurationSeconds": 1.65,
             "resourceSearchRetrySeconds": 1,
             "handMotionDurationSeconds": 0.35,
-            "handHitPositions": [
-                { "x": 1, "y": 1, "z": 160 },
-                { "x": -0.4, "y": 1, "z": 260 }
-            ]
+            "handHitPositions": {
+                "male": [
+                    { "x": 1, "y": 1, "z": 160 },
+                    { "x": -0.4, "y": 1, "z": 260 }
+                ],
+                "female": [
+                    { "x": 1, "y": 1, "z": 160 },
+                    { "x": -0.4, "y": 1, "z": 260 }
+                ]
+            }
         }
     ]
 }

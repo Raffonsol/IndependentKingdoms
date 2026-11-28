@@ -117,16 +117,26 @@ public class VillagerNameGenerator : MonoBehaviour
         }
        
         //regex to remove duplicated vowels 
-        string combinedName = Regex.Replace(firstPart.value + lastPart.value, @"([aeiou])\1", "$1", RegexOptions.IgnoreCase);
-        // Replace instances of "cn" at the end with "cken" and "zn" at the end with "zzen"
-        combinedName = Regex.Replace(combinedName, @"cn$", "cken", RegexOptions.IgnoreCase);
-        combinedName = Regex.Replace(combinedName, @"zn$", "zzen", RegexOptions.IgnoreCase);
-        combinedName = Regex.Replace(combinedName, @"gf$", "giff", RegexOptions.IgnoreCase);
-        combinedName = Regex.Replace(combinedName, @"shd$", "sh", RegexOptions.IgnoreCase);
-        combinedName = Regex.Replace(combinedName, @"ngn$", "ngwon", RegexOptions.IgnoreCase);
-        combinedName = Regex.Replace(combinedName, @"Md$", "Mwin", RegexOptions.IgnoreCase);
-        combinedName = Regex.Replace(combinedName, @"Ee$", "Enne", RegexOptions.IgnoreCase);
-        combinedName = Regex.Replace(combinedName, @"tl$", "tyl", RegexOptions.IgnoreCase);
+        string combinedName = Regex.Replace(firstPart.value + lastPart.value, @"([aeiou])\1", "$1");
+        NameReplacement[] replacements = GameData.Instance.nameReplacements;
+        if (replacements == null)
+        {
+            Debug.LogError("Cannot combine name parts because name replacements are not loaded.", this);
+            return null;
+        }
+
+        foreach (NameReplacement replacement in replacements)
+        {
+            if (replacement == null)
+            {
+                Debug.LogError("Naming data contains a null name replacement.", this);
+                return null;
+            }
+
+            combinedName = combinedName.Replace(
+                replacement.searchText,
+                replacement.replacementText);
+        }
 
         return combinedName; 
     }

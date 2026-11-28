@@ -59,10 +59,16 @@
         "hammerMotionDurationSeconds": 0.35,
         "hammerPauseDurationSeconds": 1.65,
         "productionProgressBarOffsetFromTop": { "x": 0, "y": -8.1, "z": 0 },
-        "hammerHitPositions": [
-            { "x": 1, "y": 1, "z": 160 },
-            { "x": -0.4, "y": 1, "z": 260 }
-        ]
+        "hammerHitPositions": {
+            "male": [
+                { "x": 1, "y": 1, "z": 160 },
+                { "x": -0.4, "y": 1, "z": 260 }
+            ],
+            "female": [
+                { "x": 1, "y": 1, "z": 160 },
+                { "x": -0.4, "y": 1, "z": 260 }
+            ]
+        }
     },
     "communityStorageSettings": {
         "dimensions": { "x": 7, "y": 7 },
@@ -132,10 +138,16 @@
         "resourceHoldingIconLocalPosition": { "x": 0.6, "y": -0.6, "z": 0 },
         "resourceHoldingIconSortingLayer": "Everything",
         "resourceHoldingIconSortingOrder": 200,
-        "handHitPositions": [
-            { "x": 1, "y": 1, "z": 160 },
-            { "x": -0.4, "y": 1, "z": 260 }
-        ]
+        "handHitPositions": {
+            "male": [
+                { "x": 1, "y": 1, "z": 160 },
+                { "x": -0.4, "y": 1, "z": 260 }
+            ],
+            "female": [
+                { "x": 1, "y": 1, "z": 160 },
+                { "x": -0.4, "y": 1, "z": 260 }
+            ]
+        }
     },
     "resourceSettings": {
         "shakeDurationSeconds": 0.3,
@@ -156,9 +168,15 @@
         "monsterReactionTimeSeconds": 0.8,
         "detectionIntervalReactionTimeMultiplier": 1,
         "detectionRangeCells": 6,
-        "attackHitPositions": [
-            { "x": 1, "y": 1, "z": 160 },
-            { "x": -0.4, "y": 1, "z": 260 }
-        ]
+        "attackHitPositions": {
+            "male": [
+                { "x": 1, "y": 1, "z": 160 },
+                { "x": -0.4, "y": 1, "z": 260 }
+            ],
+            "female": [
+                { "x": 1, "y": 1, "z": 160 },
+                { "x": -0.4, "y": 1, "z": 260 }
+            ]
+        }
     }
 }

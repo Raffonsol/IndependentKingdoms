@@ -95,7 +95,17 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
             new Vector2(0f, -235f),
             new Vector2(140f, 34f),
             true);
-        closeButton.onClick.AddListener(() => gameObject.SetActive(false));
+        if (UIManager.Instance == null
+            || !UIManager.Instance.TryGetPanelIndex(gameObject, out int panelIndex))
+        {
+            Debug.LogError(
+                "The villager job assignment panel must be registered in UIManager before its close button is created.",
+                this);
+            return;
+        }
+
+        UIButton uiButton = closeButton.gameObject.AddComponent<UIButton>();
+        uiButton.ConfigurePanelToggle(panelIndex);
     }
 
     private void SelectJob(JobType jobType)

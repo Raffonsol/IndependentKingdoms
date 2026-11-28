@@ -16,6 +16,8 @@ Runtime resource-object placement considers a cell occupied if it contains a res
 
 `Mover` uses simple cardinal grid A* through `MapManager` for targeted movement and wandering. Registered resource-object cells (currently trees) block movement; house footprints become blockers only after materials are deposited and construction begins. Unstarted claimed plots, roads, villagers, and physics/collision queries do not block movement. Keep this simple until a separate obstacle system is requested. Resource approaches use their configured interaction offset when nonzero. Road-seeking villagers choose and retain a road target while traveling, rather than switching to whichever road is momentarily closest; a new road may be considered after its reaction delay. Road rendering follows the original road keypoint path. The separately tracked road occupancy cells use orthogonal grid steps, and the optional `UIManager` debug grid highlights those occupied road cells. The scene assigns the road-line prefab as the temporary green outline for claimed plots; runtime visuals replace it with construction sprites and a finished house. There is still no job/personality decision system, food production or trade, household/relationship/reproduction/aging simulation, or combat. `Monster` remains an empty `Mover` subclass. `Buildings.json` is not loaded by `GameData`; it describes a road entry and does not provide a working building-definition system.
 
+Environment-object occupancy is a hard blocker: every occupied body cell blocks pathfinding, construction (including roads and plots), and skill targeting. Shadows never occupy cells. `ConfiguredCells` masks are stage-specific JSON rows (`#` occupied, `.` empty), listed from top to bottom and interpreted left to right; each character maps to one fixed-size grid cell, anchored at the rendered visual's lower-left grid cell. `originOffset` is an optional grid-cell adjustment. Keep this meaning consistent in future map placement and targeting systems.
+
 ## Code and asset layout
 
 - `Assets/Script/Global/`
@@ -33,10 +35,25 @@ Runtime resource-object placement considers a cell occupied if it contains a res
   - `VillagerNameGenerator.cs`: name selection from loaded name parts.
   - `Monster.cs`: currently an empty `Mover` subclass.
   - `Camera.cs`: camera pan and zoom input.
-- `Assets/Script/UI/`: resource display, road/build UI actions, off-screen villager indicators, and hover tooltips.
+- `Assets/Script/UI/`: resource display, road/skill UI actions, off-screen villager indicators, and hover tooltips.
 - `Assets/Resources/Data/`: JSON consumed by the data loader, including `HouseDefinitions.json`; `Buildings.json` is not consumed yet.
+- `Assets/Resources/Data/Skills.json`: skill IDs, display names, descriptions, and whether a skill tooltip displays mana cost.
 - `Assets/Resources/BodyParts/`, `Assets/Resources/ResourceParts/`, and `Assets/Resources/BuildingParts/`: sprite assets used by the current JSON and prefabs/runtime visuals.
 - `Assets/Prefabs/`: road tile, mover/body, tree resource, and UI tooltip/road-preview assets.
+
+### UI panel and overlay conventions
+
+`UIManager` owns the `GameObject[] panels` registry serialized on its `MainGame` scene object. The array index is part of the button contract: `UIButton` with `UIButtonAction.TogglePanel` uses its `id` as the index passed to `UIManager.TogglePanel`. Keep panel-index fields in `UIManager` aligned with the corresponding scene array entries.
+
+Fixed-position UI panels belong directly in the `MainGame` scene under its Canvas, disabled by default, with their scene GameObject references assigned in `UIManager.panels`. Do not create prefabs or runtime-instantiated prefabs for these panels. Add new panels to the scene and register them at the intended array index; retain their existing panel component and `UIManager` show/refresh flow. Current entries are Skills (0), Villager Details (1), Villager Job Assignment (2), Game Menu (3), and Villager Info (4).
+
+Reserve prefabs and runtime placement for hover/tooltips and other UI whose position must follow a target in the game world outside the Canvas. Their position is derived at runtime, so they cannot use a fixed scene placement.
+
+Panel close buttons must use `UIButton` with `UIButtonAction.TogglePanel` and the registered panel's array index. Do not close panels with a separate direct `SetActive(false)` button listener. Script-generated close buttons should get their index from `UIManager.TryGetPanelIndex` and be configured through `UIButton.ConfigurePanelToggle`.
+
+The former Build panel is now the Skills bar (`SkillsPanel`). Its skill buttons keep their gameplay `UIButtonAction` and specify a `skillId` that matches an entry in `Skills.json`; load names and descriptions through `GameData`, not button-local text. Configure the shared `SkillHover` prefab through `UIManager` for these Canvas-button hovers. `showManaCost` controls the optional icon/cost row; read summon cost from `Player.SummonVillagerManaCost` and its icon from `UIManager.GetResourceIcon(ResourceType.Mana)`, rather than duplicating the cost in JSON or the tooltip.
+
+Off-screen villager direction indicators are hidden during normal play. The existing `UIManager.showDebugGrid` toggle enables indicators for all off-screen villagers; when it is off, show one only for the selected villager while `VillagerDetailsPanel` is open.
 
 ## Data loading and configuration
 
@@ -46,6 +63,7 @@ Currently loaded data:
 
 - `Bodies.json`: a top-level JSON array; `GameData` wraps it in a `BodyCollection` shape before parsing. Body records hold sprite names, gender, movement/animation tuning, and offsets.
 - `CharacterSettings.json`: color-code arrays used when creating villagers.
+- `Skills.json`: skill IDs, display names, descriptions, and optional mana-cost-row visibility for the shared skill hover tooltip.
 - `NamingParts.json`: a `nameParts` array; its `type` values use exact `NamePartType` member names (`FullName`, `FirstPart`, or `LastPart`).
 - `ResourceDefinitions.json`: a `resourceDefinitions` array. The loader expects exactly one valid entry per `ResourceType`, identified by its exact enum member name. It also checks icon indices, initial amounts, and full-cut/bare-hand harvest yields. Each entry's integer `interactionOffset` is added to the resource's grid cell to choose its interaction cell; `(0, 0)` retains the regular approach behavior. Resource regeneration fields use resource-generic names, not tree-specific names.
 - `ResourceObjects.json`: per-resource map placement, optional `spawnSettings.runtimeSpawning` interval and total object limit, and stage-based sprites, harvest outputs, shadows, and growth durations. Tree runtime spawns begin at `initialStage`; their limit counts the objects already placed by the initial map spawn. A runtime maximum of zero disables runtime spawning for that definition.

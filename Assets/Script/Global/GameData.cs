@@ -8,10 +8,12 @@ public class GameData
     private const string BodyDataResourcePath = "Data/Bodies";
     private const string CharacterSettingsDataResourcePath = "Data/CharacterSettings";
     private const string GameSettingsResourcePath = "Data/GameSettings";
+    private const string SkillDefinitionsResourcePath = "Data/Skills";
     private const string MonsterDataResourcePath = "Data/Monsters";
     private const string ResourceDefinitionsResourcePath = "Data/ResourceDefinitions";
     private const string ItemDefinitionsResourcePath = "Data/ItemDefinitions";
     private const string ResourceObjectDataResourcePath = "Data/ResourceObjects";
+    private const string EnvironmentObjectDataResourcePath = "Data/EnvironmentObjects";
     private const string OutcropDataResourcePath = "Data/Outcrops";
     private const string NamingPartsResourcePath = "Data/NamingParts";
     private const string HouseDefinitionsResourcePath = "Data/HouseDefinitions";
@@ -19,6 +21,7 @@ public class GameData
     private const string RenovationDefinitionsResourcePath = "Data/RenovationDefinitions";
     private const string VillagerPersonalityValuesResourcePath = "Data/VillagerPersonalityValues";
     private const string ResourceObjectSpriteResourcePath = "ResourceParts";
+    private const string EnvironmentObjectSpriteResourcePath = "Environment";
 
     private static GameData instance;
 
@@ -57,10 +60,13 @@ public class GameData
     public ResourceDefinition[] resourceDefinitions;
     public ItemDefinition[] itemDefinitions;
     public ResourceObjectDefinition[] resourceObjectDefinitions;
+    public EnvironmentObjectDefinition[] environmentObjectDefinitions;
     public OutcropDefinition[] outcropDefinitions;
     public NamePart[] nameParts;
+    public NameReplacement[] nameReplacements;
     public VillagerPersonalityValue[] villagerPersonalityValues;
     public JobDefinition[] jobDefinitions;
+    public SkillDefinition[] skillDefinitions;
     public ResourceCost[] annexRenovationCosts;
     public HouseDefinition[] houseDefinitions;
     public Sprite[] houseBuildStageOneSprites;
@@ -179,6 +185,25 @@ public class GameData
             foreach (JobDefinition candidate in jobDefinitions)
             {
                 if (candidate != null && candidate.jobType == jobType)
+                {
+                    definition = candidate;
+                    return true;
+                }
+            }
+        }
+
+        definition = null;
+        return false;
+    }
+
+    public bool TryGetSkillDefinition(string skillId, out SkillDefinition definition)
+    {
+        if (skillDefinitions != null)
+        {
+            foreach (SkillDefinition candidate in skillDefinitions)
+            {
+                if (candidate != null
+                    && string.Equals(candidate.id, skillId, StringComparison.OrdinalIgnoreCase))
                 {
                     definition = candidate;
                     return true;
@@ -421,8 +446,10 @@ public class GameData
         GameSettingsCollection gameSettings = LoadGameSettings();
         MonsterDataCollection monsterData = LoadMonsterData();
         ResourceObjectData resourceObjectData = LoadResourceObjectData();
+        EnvironmentObjectData environmentObjectData = LoadEnvironmentObjectData();
         OutcropDefinition[] outcropDefinitions =
             LoadOutcropDefinitions(resourceObjectData.resourceObjects);
+        NamePart[] nameParts = LoadNameParts(out NameReplacement[] nameReplacements);
         HouseDefinitionCollection houseDefinitionCollection = LoadHouseDefinitionCollection();
         return new GameData
         {
@@ -442,10 +469,13 @@ public class GameData
             resourceDefinitions = LoadResourceDefinitions(),
             itemDefinitions = LoadItemDefinitions(),
             resourceObjectDefinitions = resourceObjectData.resourceObjects,
+            environmentObjectDefinitions = environmentObjectData.environmentObjects,
             outcropDefinitions = outcropDefinitions,
-            nameParts = LoadNameParts(),
+            nameParts = nameParts,
+            nameReplacements = nameReplacements,
             villagerPersonalityValues = LoadVillagerPersonalityValues(),
             jobDefinitions = LoadJobDefinitions(),
+            skillDefinitions = LoadSkillDefinitions(),
             annexRenovationCosts = LoadAnnexRenovationCosts(),
             houseDefinitions = LoadHouseDefinitions(houseDefinitionCollection),
             houseBuildStageOneSprites = LoadHouseBuildStageSprites(
@@ -461,6 +491,63 @@ public class GameData
                 "construction",
                 "buildStage2ColorCodes")
         };
+    }
+
+    private static SkillDefinition[] LoadSkillDefinitions()
+    {
+        TextAsset definitionsJson = Resources.Load<TextAsset>(SkillDefinitionsResourcePath);
+        if (definitionsJson == null)
+        {
+            Debug.LogError(
+                "Could not load skill definitions at Resources/"
+                + SkillDefinitionsResourcePath + ".json.");
+            return new SkillDefinition[0];
+        }
+
+        try
+        {
+            SkillDefinitionCollection collection =
+                JsonUtility.FromJson<SkillDefinitionCollection>(definitionsJson.text);
+            if (collection == null || collection.skills == null || collection.skills.Length == 0)
+            {
+                Debug.LogError(
+                    "Skill definitions at Resources/" + SkillDefinitionsResourcePath
+                    + ".json must contain at least one skill.");
+                return new SkillDefinition[0];
+            }
+
+            SkillDefinition[] definitions = new SkillDefinition[collection.skills.Length];
+            HashSet<string> skillIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int index = 0; index < collection.skills.Length; index++)
+            {
+                SkillDefinition skill = collection.skills[index];
+                if (skill == null
+                    || string.IsNullOrWhiteSpace(skill.id)
+                    || string.IsNullOrWhiteSpace(skill.name)
+                    || string.IsNullOrWhiteSpace(skill.description)
+                    || !skillIds.Add(skill.id.Trim()))
+                {
+                    Debug.LogError(
+                        "Skill definitions contain an invalid or duplicate skill at index "
+                        + index + ".");
+                    return new SkillDefinition[0];
+                }
+
+                skill.id = skill.id.Trim();
+                skill.name = skill.name.Trim();
+                skill.description = skill.description.Trim();
+                definitions[index] = skill;
+            }
+
+            return definitions;
+        }
+        catch (ArgumentException exception)
+        {
+            Debug.LogError(
+                "Could not parse skill definitions at Resources/"
+                + SkillDefinitionsResourcePath + ".json: " + exception.Message);
+            return new SkillDefinition[0];
+        }
     }
 
     private static JobDefinition[] LoadJobDefinitions()
@@ -520,10 +607,12 @@ public class GameData
                         || !IsFiniteNonNegative(record.gatheringPauseDurationSeconds)
                         || !IsFinitePositive(record.resourceSearchRetrySeconds)
                         || !IsFinitePositive(record.handMotionDurationSeconds)
-                        || !AreValidArmMotionPoints(record.handHitPositions)
+                        || !AreValidGenderedArmMotionPoints(record.handHitPositions)
                         || record.resourceTypes == null)
                     {
-                        Debug.LogError("Field-gathering job '" + jobType + "' has invalid settings.");
+                        Debug.LogError(
+                            "Field-gathering job '" + jobType
+                            + "' has invalid settings or is missing male/female hand-motion positions.");
                         return new JobDefinition[0];
                     }
 
@@ -604,11 +693,11 @@ public class GameData
                         || !IsFinitePositive(record.handMotionDurationSeconds)
                         || !IsFinitePositive(record.workMotionIntervalSeconds)
                         || record.workMotionIntervalSeconds < record.handMotionDurationSeconds
-                        || !AreValidArmMotionPoints(record.handHitPositions))
+                        || !AreValidGenderedArmMotionPoints(record.handHitPositions))
                     {
                         Debug.LogError(
                             "Production job '" + jobType
-                            + "' has invalid input/output or hand-motion settings.");
+                            + "' has invalid input/output or is missing male/female hand-motion positions.");
                         return new JobDefinition[0];
                     }
 
@@ -1131,6 +1220,8 @@ public class GameData
         }
 
         Body[] bodies = new Body[bodyCollection.bodies.Length];
+        bool hasMaleBody = false;
+        bool hasFemaleBody = false;
         for (int index = 0; index < bodyCollection.bodies.Length; index++)
         {
             BodyRecord record = bodyCollection.bodies[index];
@@ -1140,16 +1231,20 @@ public class GameData
                 continue;
             }
 
+            hasMaleBody |= record.isMale;
+            hasFemaleBody |= !record.isMale;
+
             if (!IsFinite(record.sortingAnchorOffset.x)
                 || !IsFinite(record.sortingAnchorOffset.y)
                 || !IsFinitePositive(record.shadowSize.x)
                 || !IsFinitePositive(record.shadowSize.y)
                 || !IsFinite(record.shadowOffset.x)
-                || !IsFinite(record.shadowOffset.y))
+                || !IsFinite(record.shadowOffset.y)
+                || !IsValidBodyAnimationSettings(record))
             {
                 Debug.LogError(
                     "Body '" + record.name
-                    + "' must define finite offsets and a positive shadowSize.");
+                    + "' must define finite offsets, a positive shadowSize, and valid movement animations.");
                 return new Body[0];
             }
 
@@ -1191,7 +1286,34 @@ public class GameData
             };
         }
 
+        if (!hasMaleBody || !hasFemaleBody)
+        {
+            Debug.LogError(
+                "Body data must define at least one male and one female body, including their movement animations.");
+            return new Body[0];
+        }
+
         return bodies;
+    }
+
+    private static bool IsValidBodyAnimationSettings(BodyRecord record)
+    {
+        return record != null
+            && IsFinitePositive(record.movementSpeed)
+            && IsFiniteNonNegative(record.movementDurationRangeX)
+            && IsFiniteNonNegative(record.movementDurationRangeY)
+            && record.movementDurationRangeY >= record.movementDurationRangeX
+            && IsFiniteNonNegative(record.idleDurationRangeX)
+            && IsFiniteNonNegative(record.idleDurationRangeY)
+            && record.idleDurationRangeY >= record.idleDurationRangeX
+            && IsFiniteNonNegative(record.legSwingAngle)
+            && IsFinitePositive(record.legSwingSpeed)
+            && IsFinite(record.legPivotOffsetX)
+            && IsFinite(record.legPivotOffsetY)
+            && IsFiniteNonNegative(record.legSwingRunningAngle)
+            && IsFinitePositive(record.legSwingRunningSpeed)
+            && IsFiniteNonNegative(record.idleHeaveHeight)
+            && IsFinitePositive(record.idleHeaveSpeed);
     }
 
     private static MonsterDataCollection LoadMonsterData()
@@ -1835,8 +1957,9 @@ public class GameData
         }
     }
 
-    private static NamePart[] LoadNameParts()
+    private static NamePart[] LoadNameParts(out NameReplacement[] nameReplacements)
     {
+        nameReplacements = new NameReplacement[0];
         TextAsset namingPartsJson = Resources.Load<TextAsset>(NamingPartsResourcePath);
         if (namingPartsJson == null)
         {
@@ -1848,9 +1971,13 @@ public class GameData
         {
             NamePartJsonCollection jsonCollection =
                 JsonUtility.FromJson<NamePartJsonCollection>(namingPartsJson.text);
-            if (jsonCollection == null || jsonCollection.nameParts == null)
+            if (jsonCollection == null
+                || jsonCollection.nameParts == null
+                || jsonCollection.nameReplacements == null)
             {
-                Debug.LogError("Naming parts at Resources/" + NamingPartsResourcePath + ".json must contain a JSON array.");
+                Debug.LogError(
+                    "Naming data at Resources/" + NamingPartsResourcePath
+                    + ".json must contain nameParts and nameReplacements arrays.");
                 return new NamePart[0];
             }
 
@@ -1874,6 +2001,26 @@ public class GameData
                 };
             }
 
+            nameReplacements = new NameReplacement[jsonCollection.nameReplacements.Length];
+            for (int index = 0; index < jsonCollection.nameReplacements.Length; index++)
+            {
+                NameReplacementRecord record = jsonCollection.nameReplacements[index];
+                if (record == null
+                    || string.IsNullOrWhiteSpace(record.searchText)
+                    || record.replacementText == null)
+                {
+                    Debug.LogError("Naming data contains an invalid name replacement.");
+                    nameReplacements = new NameReplacement[0];
+                    return new NamePart[0];
+                }
+
+                nameReplacements[index] = new NameReplacement
+                {
+                    searchText = record.searchText,
+                    replacementText = record.replacementText
+                };
+            }
+
             return nameParts;
         }
         catch (ArgumentException exception)
@@ -1881,6 +2028,7 @@ public class GameData
             Debug.LogError(
                 "Could not parse naming parts at Resources/" + NamingPartsResourcePath
                 + ".json: " + exception.Message);
+            nameReplacements = new NameReplacement[0];
             return new NamePart[0];
         }
     }
@@ -2082,9 +2230,9 @@ public class GameData
             for (int index = 0; index < collection.resourceObjects.Length; index++)
             {
                 ResourceObjectDefinitionRecord record = collection.resourceObjects[index];
-                ResourceObjectSpawnSettings spawnSettings =
+                MapObjectSpawnSettings spawnSettings =
                     record != null ? record.spawnSettings : null;
-                if (IsEmptyResourceObjectSpawnSettings(spawnSettings))
+                if (IsEmptyMapObjectSpawnSettings(spawnSettings))
                 {
                     spawnSettings = null;
                 }
@@ -2102,7 +2250,7 @@ public class GameData
                     || !IsFinite(record.shadowOffset.x)
                     || !IsFinite(record.shadowOffset.y)
                     || (spawnSettings != null
-                        && !IsValidResourceObjectSpawnSettings(spawnSettings)))
+                        && !IsValidMapObjectSpawnSettings(spawnSettings)))
                 {
                     Debug.LogError(
                         "Resource object data contains an invalid definition at index "
@@ -2112,7 +2260,8 @@ public class GameData
 
                 if (!TryParseEnumName(
                         record.occupancyMode,
-                        out ResourceObjectOccupancyMode occupancyMode))
+                        out MapObjectOccupancyMode occupancyMode)
+                    || occupancyMode == MapObjectOccupancyMode.ConfiguredCells)
                 {
                     Debug.LogError(
                         "Resource object '" + record.id
@@ -2362,6 +2511,300 @@ public class GameData
         }
     }
 
+    private static EnvironmentObjectData LoadEnvironmentObjectData()
+    {
+        TextAsset dataJson = Resources.Load<TextAsset>(EnvironmentObjectDataResourcePath);
+        if (dataJson == null)
+        {
+            Debug.LogError(
+                "Could not load environment object data at Resources/"
+                + EnvironmentObjectDataResourcePath + ".json.");
+            return new EnvironmentObjectData();
+        }
+
+        try
+        {
+            EnvironmentObjectDataCollection collection =
+                JsonUtility.FromJson<EnvironmentObjectDataCollection>(dataJson.text);
+            if (collection == null
+                || collection.environmentObjects == null
+                || collection.environmentObjects.Length == 0)
+            {
+                Debug.LogError(
+                    "Environment object data must define at least one environment object.");
+                return new EnvironmentObjectData();
+            }
+
+            EnvironmentObjectDefinition[] definitions =
+                new EnvironmentObjectDefinition[collection.environmentObjects.Length];
+            for (int index = 0; index < collection.environmentObjects.Length; index++)
+            {
+                EnvironmentObjectDefinitionRecord record =
+                    collection.environmentObjects[index];
+                MapObjectSpawnSettings spawnSettings =
+                    record != null ? record.spawnSettings : null;
+                if (IsEmptyMapObjectSpawnSettings(spawnSettings))
+                {
+                    spawnSettings = null;
+                }
+
+                if (record == null
+                    || string.IsNullOrWhiteSpace(record.id)
+                    || record.stages == null
+                    || record.initialStage < 1
+                    || record.finalStage < record.initialStage
+                    || record.finalStage > record.stages.Length
+                    || string.IsNullOrWhiteSpace(record.sortingLayerName)
+                    || !SortingLayer.IsValid(SortingLayer.NameToID(record.sortingLayerName))
+                    || !IsFinite(record.sortingAnchorOffset.x)
+                    || !IsFinite(record.sortingAnchorOffset.y)
+                    || (spawnSettings != null
+                        && !IsValidMapObjectSpawnSettings(spawnSettings)))
+                {
+                    Debug.LogError(
+                        "Environment object data contains an invalid definition at index "
+                        + index + " ('" + (record != null ? record.id : "<null>") + "').");
+                    return new EnvironmentObjectData();
+                }
+
+                if (!TryParseEnumName(
+                        record.occupancyMode,
+                        out MapObjectOccupancyMode occupancyMode))
+                {
+                    Debug.LogError(
+                        "Environment object '" + record.id
+                        + "' has an invalid occupancyMode.");
+                    return new EnvironmentObjectData();
+                }
+
+                for (int previousIndex = 0; previousIndex < index; previousIndex++)
+                {
+                    if (string.Equals(
+                            collection.environmentObjects[previousIndex].id,
+                            record.id,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        Debug.LogError("Environment object IDs must be unique.");
+                        return new EnvironmentObjectData();
+                    }
+                }
+
+                EnvironmentObjectStageDefinition[] stages =
+                    new EnvironmentObjectStageDefinition[record.stages.Length];
+                for (int stageIndex = record.initialStage - 1;
+                    stageIndex < record.finalStage;
+                    stageIndex++)
+                {
+                    EnvironmentObjectStageRecord stageRecord = record.stages[stageIndex];
+                    bool isFinalStage = stageIndex == record.finalStage - 1;
+                    if (stageRecord == null
+                        || stageRecord.visuals == null
+                        || stageRecord.visuals.Length == 0
+                        || string.IsNullOrWhiteSpace(stageRecord.shadowSpriteName)
+                        || !IsFiniteNonNegative(stageRecord.secondsToNextStage)
+                        || (!isFinalStage && stageRecord.secondsToNextStage <= 0f))
+                    {
+                        Debug.LogError(
+                            "Environment object '" + record.id
+                            + "' contains an invalid stage " + (stageIndex + 1) + ".");
+                        return new EnvironmentObjectData();
+                    }
+
+                    string[] occupancyMaskRows = null;
+                    if (occupancyMode == MapObjectOccupancyMode.ConfiguredCells)
+                    {
+                        if (!TryParseEnvironmentObjectOccupancyMask(
+                                stageRecord.occupancyMask,
+                                out occupancyMaskRows))
+                        {
+                            Debug.LogError(
+                                "Environment object '" + record.id
+                                + "' has an invalid occupancy mask in stage "
+                                + (stageIndex + 1) + ".");
+                            return new EnvironmentObjectData();
+                        }
+                    }
+                    else if (stageRecord.occupancyMask != null)
+                    {
+                        Debug.LogError(
+                            "Environment object '" + record.id
+                            + "' has an occupancy mask but does not use ConfiguredCells.");
+                        return new EnvironmentObjectData();
+                    }
+
+                    Sprite shadowSprite =
+                        LoadEnvironmentObjectSprite(stageRecord.shadowSpriteName);
+                    if (shadowSprite == null)
+                    {
+                        Debug.LogError(
+                            "Environment object '" + record.id
+                            + "' references missing shadow sprite '"
+                            + stageRecord.shadowSpriteName + "'.");
+                        return new EnvironmentObjectData();
+                    }
+
+                    EnvironmentObjectVisualDefinition[] visuals =
+                        new EnvironmentObjectVisualDefinition[stageRecord.visuals.Length];
+                    for (int visualIndex = 0;
+                        visualIndex < stageRecord.visuals.Length;
+                        visualIndex++)
+                    {
+                        EnvironmentObjectVisualRecord visualRecord =
+                            stageRecord.visuals[visualIndex];
+                        Color visualColor = Color.white;
+                        if (visualRecord == null
+                            || string.IsNullOrWhiteSpace(visualRecord.spriteName)
+                            || !ColorUtility.TryParseHtmlString(
+                                visualRecord.color,
+                                out visualColor))
+                        {
+                            Debug.LogError(
+                                "Environment object '" + record.id
+                                + "' has an invalid visual in stage "
+                                + (stageIndex + 1) + ".");
+                            return new EnvironmentObjectData();
+                        }
+
+                        Sprite visualSprite =
+                            LoadEnvironmentObjectSprite(visualRecord.spriteName);
+                        if (visualSprite == null)
+                        {
+                            Debug.LogError(
+                                "Environment object '" + record.id
+                                + "' references missing sprite '"
+                                + visualRecord.spriteName + "'.");
+                            return new EnvironmentObjectData();
+                        }
+
+                        visuals[visualIndex] = new EnvironmentObjectVisualDefinition
+                        {
+                            sprite = visualSprite,
+                            color = visualColor,
+                            sortingOrder = visualRecord.sortingOrder
+                        };
+                    }
+
+                    stages[stageIndex] = new EnvironmentObjectStageDefinition
+                    {
+                        shadowSprite = shadowSprite,
+                        visuals = visuals,
+                        occupancyMaskRows = occupancyMaskRows,
+                        occupancyMaskOffset = stageRecord.occupancyMask != null
+                            ? stageRecord.occupancyMask.originOffset
+                            : Vector2Int.zero,
+                        secondsToNextStage = stageRecord.secondsToNextStage
+                    };
+                }
+
+                definitions[index] = new EnvironmentObjectDefinition
+                {
+                    id = record.id,
+                    spawnSettings = spawnSettings,
+                    occupancyMode = occupancyMode,
+                    sortingAnchorOffset = record.sortingAnchorOffset,
+                    sortingLayerName = record.sortingLayerName,
+                    initialStage = record.initialStage,
+                    finalStage = record.finalStage,
+                    stages = stages
+                };
+            }
+
+            return new EnvironmentObjectData
+            {
+                environmentObjects = definitions
+            };
+        }
+        catch (ArgumentException exception)
+        {
+            Debug.LogError(
+                "Could not parse environment object data at Resources/"
+                + EnvironmentObjectDataResourcePath + ".json: "
+                + exception.Message);
+            return new EnvironmentObjectData();
+        }
+    }
+
+    private static Sprite LoadEnvironmentObjectSprite(string spriteName)
+    {
+        if (string.IsNullOrWhiteSpace(spriteName))
+        {
+            return null;
+        }
+
+        string resourcePath = EnvironmentObjectSpriteResourcePath;
+        string spriteAssetName = spriteName;
+        int separatorIndex = spriteName.LastIndexOf('/');
+        if (separatorIndex > 0 && separatorIndex < spriteName.Length - 1)
+        {
+            resourcePath += "/" + spriteName.Substring(0, separatorIndex);
+            spriteAssetName = spriteName.Substring(separatorIndex + 1);
+        }
+
+        Sprite[] sprites = Resources.LoadAll<Sprite>(resourcePath);
+        foreach (Sprite candidate in sprites)
+        {
+            if (candidate != null
+                && string.Equals(
+                    candidate.name,
+                    spriteAssetName,
+                    StringComparison.Ordinal))
+            {
+                return candidate;
+            }
+        }
+
+        return Resources.Load<Sprite>(resourcePath + "/" + spriteAssetName);
+    }
+
+    private static bool TryParseEnvironmentObjectOccupancyMask(
+        EnvironmentObjectOccupancyMaskRecord mask,
+        out string[] rows)
+    {
+        rows = null;
+        if (mask == null || mask.rows == null || mask.rows.Length == 0)
+        {
+            return false;
+        }
+
+        int rowWidth = mask.rows[0] != null ? mask.rows[0].Length : 0;
+        if (rowWidth == 0)
+        {
+            return false;
+        }
+
+        for (int rowIndex = 0; rowIndex < mask.rows.Length; rowIndex++)
+        {
+            string row = mask.rows[rowIndex];
+            if (row == null || row.Length != rowWidth)
+            {
+                return false;
+            }
+
+            for (int columnIndex = 0; columnIndex < row.Length; columnIndex++)
+            {
+                char cellMarker = row[columnIndex];
+                if (cellMarker != '.' && cellMarker != '#')
+                {
+                    return false;
+                }
+
+            }
+        }
+
+        bool hasOccupiedCell = false;
+        foreach (string row in mask.rows)
+        {
+            if (row.IndexOf('#') >= 0)
+            {
+                hasOccupiedCell = true;
+                break;
+            }
+        }
+
+        rows = hasOccupiedCell ? (string[])mask.rows.Clone() : null;
+        return hasOccupiedCell;
+    }
+
     private static Sprite LoadResourceObjectSprite(string spriteName)
     {
         int separatorIndex = spriteName.LastIndexOf('/');
@@ -2393,7 +2836,7 @@ public class GameData
         return null;
     }
 
-    private static bool IsValidResourceObjectSpawnSettings(ResourceObjectSpawnSettings settings)
+    private static bool IsValidMapObjectSpawnSettings(MapObjectSpawnSettings settings)
     {
         return settings.count >= 0
             && IsFiniteNonNegative(settings.edgePadding)
@@ -2411,8 +2854,7 @@ public class GameData
                     && settings.runtimeSpawning.maximumTotalAmount >= settings.count));
     }
 
-    private static bool IsEmptyResourceObjectSpawnSettings(
-        ResourceObjectSpawnSettings settings)
+    private static bool IsEmptyMapObjectSpawnSettings(MapObjectSpawnSettings settings)
     {
         return settings != null
             && settings.count == 0
@@ -2662,14 +3104,14 @@ public class GameData
                 || !IsFinite(settings.houseSettings.productionProgressBarOffsetFromTop.x)
                 || !IsFinite(settings.houseSettings.productionProgressBarOffsetFromTop.y)
                 || !IsFinite(settings.houseSettings.productionProgressBarOffsetFromTop.z)
-                || !AreValidArmMotionPoints(settings.houseSettings.hammerHitPositions)
+                || !AreValidGenderedArmMotionPoints(settings.houseSettings.hammerHitPositions)
                 || settings.houseSettings.baseHouseCosts == null
                 || settings.houseSettings.baseHouseCosts.Length == 0)
             {
                 Debug.LogError(
                     "House settings must define positive storage capacity, dimensions and construction times, "
                     + "non-negative break/hammer pauses, "
-                    + "a finite productionProgressBarOffsetFromTop, hammer positions, "
+                    + "a finite productionProgressBarOffsetFromTop, male and female hammer positions, "
                     + "and at least one resource cost.");
                 return new GameSettingsCollection();
             }
@@ -2776,11 +3218,11 @@ public class GameData
                 || !IsFinite(villagerSettings.resourceHoldingIconLocalPosition.y)
                 || !IsFinite(villagerSettings.resourceHoldingIconLocalPosition.z)
                 || !IsValidSortingLayerName(villagerSettings.resourceHoldingIconSortingLayer)
-                || !AreValidArmMotionPoints(villagerSettings.handHitPositions))
+                || !AreValidGenderedArmMotionPoints(villagerSettings.handHitPositions))
             {
                 Debug.LogError(
                     "Villager settings contain an invalid combat help-call range, movement, fatigue, housing-search, "
-                    + "required-item wait priority/interruptibility, gathering, or resource-holding values.");
+                    + "required-item wait priority/interruptibility, gender-specific gathering, or resource-holding values.");
                 return new GameSettingsCollection();
             }
 
@@ -2807,9 +3249,10 @@ public class GameData
                 || combatSettings.detectionIntervalReactionTimeMultiplier <= 0f
                 || combatSettings.detectionRangeCells <= 0
                 || combatSettings.knockbackCells < 0
-                || !AreValidArmMotionPoints(combatSettings.attackHitPositions))
+                || !AreValidGenderedArmMotionPoints(combatSettings.attackHitPositions))
             {
-                Debug.LogError("Combat settings must define positive health, damage, ranges, attack and running speeds, slot retry time, windup, knockback duration, detection interval multiplier, and detection range; knockback cells, reaction time, recovery, and attack cooldown must be non-negative, and attack positions must be valid.");
+                Debug.LogError(
+                    "Combat settings must define valid combat values and male/female attack positions.");
                 return new GameSettingsCollection();
             }
 
@@ -2875,6 +3318,13 @@ public class GameData
         }
 
         return true;
+    }
+
+    private static bool AreValidGenderedArmMotionPoints(GenderedArmMotion motion)
+    {
+        return motion != null
+            && AreValidArmMotionPoints(motion.male)
+            && AreValidArmMotionPoints(motion.female);
     }
 
     private static bool TryParseEnumName<T>(string value, out T parsedValue)

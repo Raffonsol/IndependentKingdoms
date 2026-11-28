@@ -15,6 +15,21 @@ public enum UIButtonAction
     SummonVillager
 }
 
+[Serializable]
+public class SkillDefinitionCollection
+{
+    public SkillDefinition[] skills;
+}
+
+[Serializable]
+public class SkillDefinition
+{
+    public string id;
+    public string name;
+    public string description;
+    public bool showManaCost;
+}
+
 public enum UIValueType
 {
     Resource,
@@ -416,6 +431,18 @@ public class ArmMotionPoint
 }
 
 [Serializable]
+public class GenderedArmMotion
+{
+    public ArmMotionPoint[] male;
+    public ArmMotionPoint[] female;
+
+    public ArmMotionPoint[] GetPositions(bool isMale)
+    {
+        return isMale ? male : female;
+    }
+}
+
+[Serializable]
 public class HouseSettings
 {
     public int storageCapacity = 50;
@@ -430,10 +457,18 @@ public class HouseSettings
     public float hammerMotionDurationSeconds = 0.35f;
     public float hammerPauseDurationSeconds = 1.65f;
     public Vector3 productionProgressBarOffsetFromTop = new Vector3(0f, 0.1f, 0f);
-    public ArmMotionPoint[] hammerHitPositions =
+    public GenderedArmMotion hammerHitPositions = new GenderedArmMotion
     {
-        new ArmMotionPoint { x = 0.15f, y = 0.2f, z = 0f },
-        new ArmMotionPoint { x = 0.3f, y = 0.05f, z = 0f }
+        male = new[]
+        {
+            new ArmMotionPoint { x = 0.15f, y = 0.2f, z = 0f },
+            new ArmMotionPoint { x = 0.3f, y = 0.05f, z = 0f }
+        },
+        female = new[]
+        {
+            new ArmMotionPoint { x = 0.15f, y = 0.2f, z = 0f },
+            new ArmMotionPoint { x = 0.3f, y = 0.05f, z = 0f }
+        }
     };
 }
 
@@ -449,7 +484,7 @@ public class HouseSettingsJson
     public float hammerMotionDurationSeconds;
     public float hammerPauseDurationSeconds;
     public Vector3 productionProgressBarOffsetFromTop;
-    public ArmMotionPoint[] hammerHitPositions;
+    public GenderedArmMotion hammerHitPositions;
 }
 
 [Serializable]
@@ -565,10 +600,18 @@ public class VillagerSettings
     public Vector3 resourceHoldingIconLocalPosition = new Vector3(0.35f, 0.45f, 0f);
     public string resourceHoldingIconSortingLayer = "Everything";
     public int resourceHoldingIconSortingOrder = 65;
-    public ArmMotionPoint[] handHitPositions =
+    public GenderedArmMotion handHitPositions = new GenderedArmMotion
     {
-        new ArmMotionPoint { x = 0.15f, y = 0.2f, z = 0f },
-        new ArmMotionPoint { x = 0.3f, y = 0.05f, z = 0f }
+        male = new[]
+        {
+            new ArmMotionPoint { x = 0.15f, y = 0.2f, z = 0f },
+            new ArmMotionPoint { x = 0.3f, y = 0.05f, z = 0f }
+        },
+        female = new[]
+        {
+            new ArmMotionPoint { x = 0.15f, y = 0.2f, z = 0f },
+            new ArmMotionPoint { x = 0.3f, y = 0.05f, z = 0f }
+        }
     };
 }
 
@@ -603,10 +646,18 @@ public class CombatSettings
     public float detectionIntervalReactionTimeMultiplier = 1f;
     public int detectionRangeCells = 6;
     public int knockbackCells;
-    public ArmMotionPoint[] attackHitPositions =
+    public GenderedArmMotion attackHitPositions = new GenderedArmMotion
     {
-        new ArmMotionPoint { x = 0.25f, y = 0.15f, z = 0f },
-        new ArmMotionPoint { x = 0.45f, y = 0f, z = 0f }
+        male = new[]
+        {
+            new ArmMotionPoint { x = 0.25f, y = 0.15f, z = 0f },
+            new ArmMotionPoint { x = 0.45f, y = 0f, z = 0f }
+        },
+        female = new[]
+        {
+            new ArmMotionPoint { x = 0.25f, y = 0.15f, z = 0f },
+            new ArmMotionPoint { x = 0.45f, y = 0f, z = 0f }
+        }
     };
 }
 
@@ -796,6 +847,21 @@ public class NamePartJson
 public class NamePartJsonCollection
 {
     public NamePartJson[] nameParts;
+    public NameReplacementRecord[] nameReplacements;
+}
+
+[Serializable]
+public class NameReplacementRecord
+{
+    public string searchText;
+    public string replacementText;
+}
+
+[Serializable]
+public class NameReplacement
+{
+    public string searchText;
+    public string replacementText;
 }
 
 public enum JobType
@@ -840,7 +906,7 @@ public class JobDefinitionJson
     public float gatheringPauseDurationSeconds;
     public float resourceSearchRetrySeconds;
     public float handMotionDurationSeconds;
-    public ArmMotionPoint[] handHitPositions;
+    public GenderedArmMotion handHitPositions;
     public float workMotionIntervalSeconds;
     public ProductionRecipeJson[] productionRecipes;
 }
@@ -860,7 +926,7 @@ public class JobDefinition
     public float gatheringPauseDurationSeconds;
     public float resourceSearchRetrySeconds;
     public float handMotionDurationSeconds;
-    public ArmMotionPoint[] handHitPositions;
+    public GenderedArmMotion handHitPositions;
     public float workMotionIntervalSeconds;
     public ProductionRecipeDefinition[] productionRecipes;
 }
@@ -1161,7 +1227,7 @@ public class ResourceOutputDefinition
 }
 
 [Serializable]
-public class ResourceObjectSpawnSettings
+public class MapObjectSpawnSettings
 {
     public int count;
     public float edgePadding;
@@ -1171,20 +1237,21 @@ public class ResourceObjectSpawnSettings
     public Vector2 visualOffset;
     public Vector2 scaleRange = Vector2.one;
     public int randomSeed;
-    public ResourceObjectRuntimeSpawningSettings runtimeSpawning;
+    public MapObjectRuntimeSpawningSettings runtimeSpawning;
 }
 
 [Serializable]
-public class ResourceObjectRuntimeSpawningSettings
+public class MapObjectRuntimeSpawningSettings
 {
     public float spawnIntervalSeconds;
     public int maximumTotalAmount;
 }
 
-public enum ResourceObjectOccupancyMode
+public enum MapObjectOccupancyMode
 {
     SingleCell,
-    SpriteBounds
+    SpriteBounds,
+    ConfiguredCells
 }
 
 [Serializable]
@@ -1192,7 +1259,7 @@ public class ResourceObjectDefinitionRecord
 {
     public string id;
     public string primaryResourceType;
-    public ResourceObjectSpawnSettings spawnSettings;
+    public MapObjectSpawnSettings spawnSettings;
     public string occupancyMode;
     public Vector2 sortingAnchorOffset;
     public string sortingLayerName;
@@ -1208,8 +1275,8 @@ public class ResourceObjectDefinition
     public string id;
     public ResourceType primaryResourceType;
     public bool primaryResourceTypeWasExplicitlySet;
-    public ResourceObjectSpawnSettings spawnSettings;
-    public ResourceObjectOccupancyMode occupancyMode;
+    public MapObjectSpawnSettings spawnSettings;
+    public MapObjectOccupancyMode occupancyMode;
     public Vector2 sortingAnchorOffset;
     public string sortingLayerName;
     public Vector2 shadowOffset;
@@ -1248,6 +1315,86 @@ public class ResourceObjectVisualRecord
 
 [Serializable]
 public class ResourceObjectVisualDefinition
+{
+    public Sprite sprite;
+    public Color color;
+    public int sortingOrder;
+}
+
+[Serializable]
+public class EnvironmentObjectDataCollection
+{
+    public EnvironmentObjectDefinitionRecord[] environmentObjects;
+}
+
+[Serializable]
+public class EnvironmentObjectData
+{
+    public EnvironmentObjectDefinition[] environmentObjects;
+}
+
+[Serializable]
+public class EnvironmentObjectDefinitionRecord
+{
+    public string id;
+    public MapObjectSpawnSettings spawnSettings;
+    public string occupancyMode;
+    public Vector2 sortingAnchorOffset;
+    public string sortingLayerName;
+    public int initialStage;
+    public int finalStage;
+    public EnvironmentObjectStageRecord[] stages;
+}
+
+[Serializable]
+public class EnvironmentObjectDefinition
+{
+    public string id;
+    public MapObjectSpawnSettings spawnSettings;
+    public MapObjectOccupancyMode occupancyMode;
+    public Vector2 sortingAnchorOffset;
+    public string sortingLayerName;
+    public int initialStage;
+    public int finalStage;
+    public EnvironmentObjectStageDefinition[] stages;
+}
+
+[Serializable]
+public class EnvironmentObjectStageRecord
+{
+    public string shadowSpriteName;
+    public EnvironmentObjectVisualRecord[] visuals;
+    public EnvironmentObjectOccupancyMaskRecord occupancyMask;
+    public float secondsToNextStage;
+}
+
+[Serializable]
+public class EnvironmentObjectOccupancyMaskRecord
+{
+    public Vector2Int originOffset;
+    public string[] rows;
+}
+
+[Serializable]
+public class EnvironmentObjectStageDefinition
+{
+    public Sprite shadowSprite;
+    public EnvironmentObjectVisualDefinition[] visuals;
+    public string[] occupancyMaskRows;
+    public Vector2Int occupancyMaskOffset;
+    public float secondsToNextStage;
+}
+
+[Serializable]
+public class EnvironmentObjectVisualRecord
+{
+    public string spriteName;
+    public string color;
+    public int sortingOrder;
+}
+
+[Serializable]
+public class EnvironmentObjectVisualDefinition
 {
     public Sprite sprite;
     public Color color;

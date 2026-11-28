@@ -229,7 +229,17 @@ public class VillagerInfoPanel : MonoBehaviour
         image.preserveAspect = true;
         Button button = buttonObject.GetComponent<Button>();
         button.targetGraphic = image;
-        button.onClick.AddListener(() => gameObject.SetActive(false));
+        if (UIManager.Instance == null
+            || !UIManager.Instance.TryGetPanelIndex(gameObject, out int panelIndex))
+        {
+            Debug.LogError(
+                "The villager information panel must be registered in UIManager before its close button is created.",
+                this);
+            return;
+        }
+
+        UIButton uiButton = buttonObject.AddComponent<UIButton>();
+        uiButton.ConfigurePanelToggle(panelIndex);
     }
 
     private void AppendJobSnapshot(StringBuilder snapshot, JobType job, string title)

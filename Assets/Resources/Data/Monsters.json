@@ -26,8 +26,8 @@
                 "shield": "#FFFFFF",
                 "tail": "#592600"
             },
-            "shadowSize": { "x": 1.4, "y": 0.62 },
-            "shadowOffset": { "x": 0, "y": 0 },
+            "shadowSize": { "x": 2.8, "y": 1.25 },
+            "shadowOffset": { "x": 0, "y": -2.35 },
             "faceSprites": ["boar_face"],
             "torsoSprites": ["boar_torso"],
             "frontLegSprites": ["boar_frontLeg"],
@@ -168,8 +168,8 @@
                 "shield": "#966F50",
                 "tail": "#A9A58F"
             },
-            "shadowSize": { "x": 1.4, "y": 0.62 },
-            "shadowOffset": { "x": 0, "y": 0 },
+            "shadowSize": { "x": 2, "y": 0.8 },
+            "shadowOffset": { "x": 0, "y": -3.6 },
             "faceSprites": [],
             "torsoSprites": ["skeleton_torso"],
             "frontLegSprites": ["skeleton_leg"],

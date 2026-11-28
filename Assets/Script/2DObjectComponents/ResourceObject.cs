@@ -120,24 +120,8 @@ public class ResourceObject : MonoBehaviour
 
     private void Awake()
     {
-        sortingAnchor = transform.Find("SortingAnchor");
-        if (sortingAnchor == null)
-        {
-            sortingAnchor = transform;
-        }
+        InitializeVisualHierarchy();
 
-        visualRoot = sortingAnchor.Find("Visuals");
-        sortingGroup = sortingAnchor != null
-            ? sortingAnchor.GetComponent<UnityEngine.Rendering.SortingGroup>()
-            : null;
-        if (visualRoot == null)
-        {
-            GameObject visualsObject = new GameObject("Visuals");
-            visualRoot = visualsObject.transform;
-            visualRoot.SetParent(sortingAnchor, false);
-        }
-
-        groundShadow = GetComponentInChildren<GroundShadow>(true);
         if (sortingGroup == null)
         {
             Debug.LogError(
@@ -146,6 +130,43 @@ public class ResourceObject : MonoBehaviour
             return;
         }
 
+        groundShadow = GetComponentInChildren<GroundShadow>(true);
+    }
+
+    private void InitializeVisualHierarchy()
+    {
+        sortingAnchor = transform.Find("SortingAnchor");
+        if (sortingAnchor == null)
+        {
+            sortingAnchor = transform;
+        }
+
+        sortingGroup = sortingAnchor != null
+            ? sortingAnchor.GetComponent<UnityEngine.Rendering.SortingGroup>()
+            : null;
+        if (sortingAnchor == transform && sortingGroup != null)
+        {
+            UnityEngine.Rendering.SortingGroup rootSortingGroup = sortingGroup;
+            GameObject anchorObject = new GameObject("SortingAnchor");
+            sortingAnchor = anchorObject.transform;
+            sortingAnchor.SetParent(transform, false);
+
+            sortingGroup = anchorObject.AddComponent<UnityEngine.Rendering.SortingGroup>();
+            sortingGroup.sortingLayerID = rootSortingGroup.sortingLayerID;
+            sortingGroup.sortingOrder = rootSortingGroup.sortingOrder;
+            sortingGroup.sortAtRoot = rootSortingGroup.sortAtRoot;
+            rootSortingGroup.enabled = false;
+        }
+
+        visualRoot = sortingAnchor.Find("Visuals");
+        if (visualRoot == null)
+        {
+            GameObject visualsObject = new GameObject("Visuals");
+            visualRoot = visualsObject.transform;
+            visualRoot.SetParent(sortingAnchor, false);
+        }
+
+        stageVisualRenderers.Clear();
         stageVisualRenderers.AddRange(visualRoot.GetComponentsInChildren<SpriteRenderer>(true));
         sortingAnchorStartingPosition = sortingAnchor.localPosition;
         startingLocalPosition = visualRoot.localPosition;
@@ -215,22 +236,7 @@ public class ResourceObject : MonoBehaviour
 
         if (sortingAnchor == null || visualRoot == null)
         {
-            sortingAnchor = transform.Find("SortingAnchor");
-            if (sortingAnchor == null)
-            {
-                sortingAnchor = transform;
-            }
-
-            visualRoot = sortingAnchor.Find("Visuals");
-            sortingGroup = sortingAnchor != null
-                ? sortingAnchor.GetComponent<UnityEngine.Rendering.SortingGroup>()
-                : null;
-            if (visualRoot == null)
-            {
-                GameObject visualsObject = new GameObject("Visuals");
-                visualRoot = visualsObject.transform;
-                visualRoot.SetParent(sortingAnchor, false);
-            }
+            InitializeVisualHierarchy();
         }
 
         if (sortingAnchor == null || visualRoot == null || sortingGroup == null)
@@ -824,83 +830,16 @@ public class ResourceObject : MonoBehaviour
         out Vector2Int[] gridCells,
         Vector2Int? singleCellAnchor = null)
     {
-        gridCells = null;
-        if (gridCellSize <= 0f
-            || float.IsNaN(gridCellSize)
-            || float.IsInfinity(gridCellSize))
-        {
-            return false;
-        }
-
-        if (definition != null
-            && definition.occupancyMode == ResourceObjectOccupancyMode.SingleCell)
-        {
-            Vector2Int cell = singleCellAnchor.HasValue
-                ? singleCellAnchor.Value
-                : HasGridCell
-                    ? GridCell
-                    : new Vector2Int(
-                        Mathf.FloorToInt(transform.position.x / gridCellSize),
-                        Mathf.FloorToInt(transform.position.y / gridCellSize));
-            gridCells = new[] { cell };
-            return true;
-        }
-
-        bool hasBounds = false;
-        Bounds occupiedBounds = new Bounds();
-        SpriteRenderer[] renderers = GetComponentsInChildren<SpriteRenderer>(true);
-        foreach (SpriteRenderer renderer in renderers)
-        {
-            if (renderer == null
-                || !renderer.enabled
-                || !renderer.gameObject.activeInHierarchy
-                || renderer.sprite == null)
-            {
-                continue;
-            }
-
-            if (!hasBounds)
-            {
-                occupiedBounds = renderer.bounds;
-                hasBounds = true;
-            }
-            else
-            {
-                occupiedBounds.Encapsulate(renderer.bounds);
-            }
-        }
-
-        if (!hasBounds)
-        {
-            gridCells = new[]
-            {
-                new Vector2Int(
-                    Mathf.FloorToInt(transform.position.x / gridCellSize),
-                    Mathf.FloorToInt(transform.position.y / gridCellSize))
-            };
-            return true;
-        }
-
-        int minimumX = Mathf.FloorToInt(occupiedBounds.min.x / gridCellSize);
-        int minimumY = Mathf.FloorToInt(occupiedBounds.min.y / gridCellSize);
-        int maximumX = Mathf.CeilToInt(occupiedBounds.max.x / gridCellSize) - 1;
-        int maximumY = Mathf.CeilToInt(occupiedBounds.max.y / gridCellSize) - 1;
-        if (maximumX < minimumX || maximumY < minimumY)
-        {
-            return false;
-        }
-
-        List<Vector2Int> cells = new List<Vector2Int>();
-        for (int x = minimumX; x <= maximumX; x++)
-        {
-            for (int y = minimumY; y <= maximumY; y++)
-            {
-                cells.Add(new Vector2Int(x, y));
-            }
-        }
-
-        gridCells = cells.ToArray();
-        return gridCells.Length > 0;
+        Vector2Int? anchor = singleCellAnchor
+            ?? (HasGridCell ? (Vector2Int?)GridCell : null);
+        return MapObjectGridOccupancy.TryGetOccupiedGridCells(
+            transform,
+            definition != null
+                ? definition.occupancyMode
+                : MapObjectOccupancyMode.SpriteBounds,
+            gridCellSize,
+            out gridCells,
+            anchor);
     }
 
     public void SetGridCells(Vector2Int anchorCell, IList<Vector2Int> gridCells)
