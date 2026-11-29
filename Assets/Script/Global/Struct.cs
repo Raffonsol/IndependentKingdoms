@@ -435,6 +435,7 @@ public class PlayerSettings
 {
     public int initialVillagerCount = 8;
     public int summonVillagerManaCost = 50;
+    public int summonVillagerManaCostIncrement = 5;
     public float manaGainIntervalSeconds = 5f;
     public int manaGainAmount = 1;
     public ResourceInitialAmount[] initialResourceAmounts;
@@ -554,6 +555,7 @@ public class PlayerSettingsJson
 {
     public int initialVillagerCount = 8;
     public int summonVillagerManaCost = 50;
+    public int summonVillagerManaCostIncrement = 5;
     public float manaGainIntervalSeconds = 5f;
     public int manaGainAmount = 1;
     public ResourceInitialAmountRecord[] initialResourceAmounts;

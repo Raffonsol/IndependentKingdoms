@@ -3001,6 +3001,8 @@ public class GameData
                 {
                     initialVillagerCount = jsonSettings.playerSettings.initialVillagerCount,
                     summonVillagerManaCost = jsonSettings.playerSettings.summonVillagerManaCost,
+                    summonVillagerManaCostIncrement =
+                        jsonSettings.playerSettings.summonVillagerManaCostIncrement,
                     manaGainIntervalSeconds = jsonSettings.playerSettings.manaGainIntervalSeconds,
                     manaGainAmount = jsonSettings.playerSettings.manaGainAmount,
                     initialResourceAmounts = initialResourceAmounts
@@ -3127,6 +3129,22 @@ public class GameData
                 Debug.LogError(
                     "Settings at Resources/" + GameSettingsResourcePath
                     + ".json must define a non-negative summonVillagerManaCost.");
+                return new GameSettingsCollection();
+            }
+
+            if (settings.playerSettings.summonVillagerManaCostIncrement < 0)
+            {
+                Debug.LogError(
+                    "Settings at Resources/" + GameSettingsResourcePath
+                    + ".json must define a non-negative summonVillagerManaCostIncrement.");
+                return new GameSettingsCollection();
+            }
+
+            if ((long)settings.playerSettings.summonVillagerManaCost
+                + settings.playerSettings.summonVillagerManaCostIncrement > int.MaxValue)
+            {
+                Debug.LogError(
+                    "The summon-villager base mana cost plus its increment must fit in an integer.");
                 return new GameSettingsCollection();
             }
 

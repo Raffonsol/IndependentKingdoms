@@ -62,6 +62,8 @@ Panel close buttons must use `UIButton` with `UIButtonAction.TogglePanel` and th
 
 The former Build panel is now the Skills bar (`SkillsPanel`). Its skill buttons keep their gameplay `UIButtonAction` and specify a `skillId` that matches an entry in `Skills.json`; load names and descriptions through `GameData`, not button-local text. Configure the shared `SkillHover` prefab through `UIManager` for these Canvas-button hovers. `showManaCost` controls the optional icon/cost row; read summon cost from `Player.SummonVillagerManaCost` and its icon from `UIManager.GetResourceIcon(ResourceType.Mana)`, rather than duplicating the cost in JSON or the tooltip.
 
+The summon-immigrants skill starts at `playerSettings.summonVillagerManaCost` and increases by `playerSettings.summonVillagerManaCostIncrement` after each successful summon. The current cost is runtime player state and must be included in saves; older saves without it use the configured base cost.
+
 Off-screen villager direction indicators are hidden during normal play. The existing `UIManager.showDebugGrid` toggle enables indicators for all off-screen villagers; when it is off, show one only for the selected villager while `VillagerDetailsPanel` is open.
 
 ## Data loading and configuration

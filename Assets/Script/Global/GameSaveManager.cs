@@ -12,6 +12,8 @@ public class GameSaveSnapshot
 {
     public int version;
     public string savedAtUtc;
+    public bool hasSavedSummonVillagerManaCost;
+    public int summonVillagerManaCost;
     public GameSaveResourceAmount[] playerResources;
     public GameSaveVillager[] villagers;
     public GameSaveResourceObject[] resourceObjects;
@@ -306,6 +308,8 @@ public static class GameSaveManager
         {
             version = CurrentSaveVersion,
             savedAtUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
+            hasSavedSummonVillagerManaCost = true,
+            summonVillagerManaCost = player.SummonVillagerManaCost,
             playerResources = CapturePlayerResources(player),
             villagers = CaptureVillagers(player),
             resourceObjects = CaptureResourceObjects(mapManager),
@@ -1925,6 +1929,16 @@ public static class GameSaveManager
 
         GameData gameData = GameData.Instance;
         if (gameData == null)
+        {
+            return false;
+        }
+
+        if (snapshot.hasSavedSummonVillagerManaCost
+            && (gameData.playerSettings == null
+                || snapshot.summonVillagerManaCost
+                    < gameData.playerSettings.summonVillagerManaCost
+                || (long)snapshot.summonVillagerManaCost
+                    + gameData.playerSettings.summonVillagerManaCostIncrement > int.MaxValue))
         {
             return false;
         }

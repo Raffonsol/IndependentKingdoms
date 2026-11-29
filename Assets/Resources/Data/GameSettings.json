@@ -29,7 +29,7 @@
         },
         "waterVisualSettings": {
             "patternWorldWidth": 32,
-            "verticalScrollSpeed": 0.2,
+            "verticalScrollSpeed": 0.4,
             "mainLayerOpacity": 1,
             "spumeLayerOpacity": 1
         },
@@ -49,6 +49,7 @@
     "playerSettings": {
         "initialVillagerCount": 8,
         "summonVillagerManaCost": 50,
+        "summonVillagerManaCostIncrement": 5,
         "manaGainIntervalSeconds": 5,
         "manaGainAmount": 1,
         "initialResourceAmounts": [

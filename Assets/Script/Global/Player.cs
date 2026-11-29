@@ -23,6 +23,11 @@ public class Player : MonoBehaviour
         get
         {
             PlayerSettings settings = GameData.Instance.playerSettings;
+            if (currentSummonVillagerManaCost >= 0)
+            {
+                return currentSummonVillagerManaCost;
+            }
+
             return settings != null ? settings.summonVillagerManaCost : -1;
         }
     }
@@ -31,9 +36,13 @@ public class Player : MonoBehaviour
     {
         get
         {
-            return SummonVillagerManaCost >= 0
+            PlayerSettings settings = GameData.Instance.playerSettings;
+            int manaCost = SummonVillagerManaCost;
+            return settings != null
+                && manaCost >= 0
+                && (long)manaCost + settings.summonVillagerManaCostIncrement <= int.MaxValue
                 && TryGetResourceAmount(ResourceType.Mana, out int manaAmount)
-                && manaAmount >= SummonVillagerManaCost;
+                && manaAmount >= manaCost;
         }
     }
 
@@ -63,6 +72,7 @@ public class Player : MonoBehaviour
     [SerializeField] private GameObject claimedSpacePrefab;
 
     private int manaResourceIndex = -1;
+    private int currentSummonVillagerManaCost = -1;
     private Body[] bodies;
     private CharacterSettings characterSettings;
     private VillagerSettings villagerSettings;
@@ -102,6 +112,8 @@ public class Player : MonoBehaviour
             Debug.LogError("Mana gain interval and amount must both be greater than zero.", this);
             return;
         }
+
+        currentSummonVillagerManaCost = settings.summonVillagerManaCost;
 
         if (manaResourceIndex < 0)
         {
@@ -372,6 +384,8 @@ public class Player : MonoBehaviour
         }
 
         RegisterVillager(villagerRecord.person, villagerRecord.Villager);
+        currentSummonVillagerManaCost +=
+            GameData.Instance.playerSettings.summonVillagerManaCostIncrement;
         return true;
     }
 
@@ -380,6 +394,24 @@ public class Player : MonoBehaviour
         if (snapshot == null || snapshot.playerResources == null || snapshot.villagers == null)
         {
             Debug.LogError("Cannot restore a game with missing player or villager data.", this);
+            return false;
+        }
+
+        PlayerSettings playerSettings = GameData.Instance.playerSettings;
+        if (playerSettings == null)
+        {
+            Debug.LogError("Cannot restore a game without valid player settings.", this);
+            return false;
+        }
+
+        int restoredSummonCost = snapshot.hasSavedSummonVillagerManaCost
+            ? snapshot.summonVillagerManaCost
+            : playerSettings.summonVillagerManaCost;
+        if (restoredSummonCost < playerSettings.summonVillagerManaCost
+            || (long)restoredSummonCost
+                + playerSettings.summonVillagerManaCostIncrement > int.MaxValue)
+        {
+            Debug.LogError("The saved summon-villager mana cost is invalid.", this);
             return false;
         }
 
@@ -438,6 +470,7 @@ public class Player : MonoBehaviour
             }
         }
 
+        currentSummonVillagerManaCost = restoredSummonCost;
         return true;
     }
 
