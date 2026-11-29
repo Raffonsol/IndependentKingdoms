@@ -205,6 +205,8 @@ public class Villager : Combatant
     private ResourceObject gatheringResource;
     private readonly List<VillagerInventoryEntry> inventory = new List<VillagerInventoryEntry>();
     private readonly List<VillagerResourceEntry> resourceInventory = new List<VillagerResourceEntry>();
+    private readonly HashSet<ResourceObject> unreachableGatheringResources =
+        new HashSet<ResourceObject>();
     private VillagerItemType? equippedItem;
     private float movementPhaseTimer;
     private float gatheringTimer;
@@ -213,12 +215,15 @@ public class Villager : Combatant
     private float roadReactionTimer;
     private float plotReactionTimer;
     private float resourceReactionTimer;
+    private float nextGatheringResourceSearchTime;
     private float nextCommunityStorageAttemptTime;
     private float nextHousingSearchAttemptTime;
     private float behaviorTimerBeforeFoodSeeking;
     private float helpingConstructionHammerTimer;
     private int housingSearchAttempts;
     private int observedRoadRevision = -1;
+    private int gatheringPathfindingRevision = -1;
+    private int gatheringAvailabilityRevision = -1;
     private Vector3 roadTargetPosition;
     private VillagerBehaviorStage behaviorBeforeFoodSeeking;
     private FoodSeekingStage foodSeekingStage;
@@ -1197,12 +1202,10 @@ public class Villager : Combatant
             || gatheringResource.Type != resourceType)
         {
             ReleaseGatheringResource(mapManager);
-            if (!mapManager.TryGetClosestResourceObject(
-                    this,
+            if (!TryGetClosestReachableGatheringResource(
+                    mapManager,
                     resourceType,
-                    transform.position,
-                    hasAxe,
-                    out gatheringResource))
+                    hasAxe))
             {
                 StopMoving();
                 return false;
@@ -1458,11 +1461,18 @@ public class Villager : Combatant
         }
         else if (HasFailedPathRequest)
         {
-            BeginPathFailureStuckBehavior();
-            UpdateFatigue(Time.deltaTime);
-            EndJobOperationFrame();
-            base.Update();
-            return;
+            if (TrySkipUnreachableResourceTarget())
+            {
+                StopMoving();
+            }
+            else
+            {
+                BeginPathFailureStuckBehavior();
+                UpdateFatigue(Time.deltaTime);
+                EndJobOperationFrame();
+                base.Update();
+                return;
+            }
         }
 
         if (storageTripPurpose != StorageTripPurpose.None)
@@ -2635,12 +2645,10 @@ public class Villager : Combatant
             || gatheringResource.Type != missingCost.resourceType)
         {
             ReleaseGatheringResource(mapManager);
-            if (!mapManager.TryGetClosestResourceObject(
-                    this,
+            if (!TryGetClosestReachableGatheringResource(
+                    mapManager,
                     missingCost.resourceType,
-                    transform.position,
-                    hasAxe,
-                    out gatheringResource))
+                    hasAxe))
             {
                 StopMoving();
                 return;
@@ -3026,6 +3034,72 @@ public class Villager : Combatant
     protected override float DetectionReactionTime
     {
         get { return GetReactionTime(); }
+    }
+
+    private bool TryGetClosestReachableGatheringResource(
+        MapManager mapManager,
+        ResourceType resourceType,
+        bool hasAxe)
+    {
+        UpdateGatheringResourceSearchRevisions(mapManager);
+        if (Time.time < nextGatheringResourceSearchTime)
+        {
+            return false;
+        }
+
+        if (!mapManager.TryGetClosestReachableResourceObject(
+                this,
+                resourceType,
+                transform.position,
+                hasAxe,
+                unreachableGatheringResources,
+                settings.gatheringDistance,
+                false,
+                out gatheringResource))
+        {
+            nextGatheringResourceSearchTime =
+                Time.time + settings.resourceSearchRetrySeconds;
+            return false;
+        }
+
+        nextGatheringResourceSearchTime = 0f;
+        return true;
+    }
+
+    private void UpdateGatheringResourceSearchRevisions(MapManager mapManager)
+    {
+        if (gatheringPathfindingRevision == mapManager.PathfindingRevision
+            && gatheringAvailabilityRevision == mapManager.ResourceAvailabilityRevision)
+        {
+            return;
+        }
+
+        unreachableGatheringResources.Clear();
+        gatheringPathfindingRevision = mapManager.PathfindingRevision;
+        gatheringAvailabilityRevision = mapManager.ResourceAvailabilityRevision;
+        nextGatheringResourceSearchTime = 0f;
+    }
+
+    private bool TrySkipUnreachableResourceTarget()
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (jobController != null
+            && jobController.TrySkipUnreachableForagingResource(mapManager))
+        {
+            return true;
+        }
+
+        if (mapManager == null || gatheringResource == null)
+        {
+            return false;
+        }
+
+        UpdateGatheringResourceSearchRevisions(mapManager);
+        unreachableGatheringResources.Add(gatheringResource);
+        ReleaseGatheringResource(mapManager);
+        gatheringTimer = 0f;
+        nextGatheringResourceSearchTime = 0f;
+        return true;
     }
 
     private void ReleaseGatheringResource(MapManager mapManager)

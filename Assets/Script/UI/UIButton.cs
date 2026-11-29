@@ -25,6 +25,17 @@ public class UIButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
             return;
         }
 
+        if (button == null)
+        {
+            button = GetComponent<Button>();
+        }
+
+        if (button == null)
+        {
+            Debug.LogError("A panel toggle button requires a Button component.", this);
+            return;
+        }
+
         buttonAction = UIButtonAction.TogglePanel;
         id = panelIndex;
     }

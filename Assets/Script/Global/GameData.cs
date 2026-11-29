@@ -3055,6 +3055,10 @@ public class GameData
                 || !IsFinitePositive(settings.uiSettings.damagePopupRiseSpeedPixelsPerSecond)
                 || !IsFinitePositive(settings.uiSettings.damagePopupDurationSeconds)
                 || !IsFinitePositive(settings.uiSettings.damagePopupFontSize)
+                || settings.uiSettings.messageHistoryLimit <= 0
+                || settings.uiSettings.messageVisibleCount <= 0
+                || settings.uiSettings.messageVisibleCount
+                    > settings.uiSettings.messageHistoryLimit
                 || !IsFinite(settings.uiSettings.damagePopupColor.r)
                 || !IsFinite(settings.uiSettings.damagePopupColor.g)
                 || !IsFinite(settings.uiSettings.damagePopupColor.b)
@@ -3068,7 +3072,8 @@ public class GameData
                     + ".json must define a positive villagerIndicatorSize and uiIconScaleOnWorld, "
                     + "positive damage-popup timing, rise speed, and font size, finite damage-popup "
                     + "color and offset, a non-negative villagerIndicatorEdgeInset, and a finite "
-                    + "non-negative summonVillagerCursorHotspot.");
+                    + "non-negative summonVillagerCursorHotspot plus a positive messageHistoryLimit "
+                    + "and messageVisibleCount no greater than the history limit.");
                 return new GameSettingsCollection();
             }
 
@@ -3253,6 +3258,7 @@ public class GameData
                             * villagerSettings.hungerFoodPriorityMultiplier
                         + villagerSettings.emergencyFoodPriorityBonus
                 || villagerSettings.foodResourceSearchRetrySeconds <= 0f
+                || !IsFinitePositive(villagerSettings.resourceSearchRetrySeconds)
                 || villagerSettings.housingSearchAttemptsBeforePause <= 0
                 || villagerSettings.housingSearchRetrySeconds <= 0f
                 || !IsFinitePositive(villagerSettings.pathFailureStuckDurationSeconds)
@@ -3278,7 +3284,7 @@ public class GameData
             {
                 Debug.LogError(
                     "Villager settings contain an invalid combat help-call range, movement, fatigue, housing-search, "
-                    + "path-failure stuck duration, "
+                    + "resource-search retry, path-failure stuck duration, "
                     + "required-item wait priority/interruptibility, gender-specific gathering, or resource-holding values.");
                 return new GameSettingsCollection();
             }

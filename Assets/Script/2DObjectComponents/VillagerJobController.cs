@@ -495,9 +495,7 @@ public class VillagerJobController : MonoBehaviour
 
         if (!isWaitingForRequiredItem)
         {
-            isWaitingForRequiredItem = true;
-            hasRequiredItemAvailable = false;
-            nextRequiredItemSearchTime = Time.time;
+            EnterRequiredItemWait(Time.time);
         }
 
         if (Time.time < nextRequiredItemSearchTime)
@@ -566,7 +564,7 @@ public class VillagerJobController : MonoBehaviour
             ReleaseRequiredItemPickup();
             if (!hasRequiredItemAvailable && Time.time < nextRequiredItemSearchTime)
             {
-                isWaitingForRequiredItem = true;
+                EnterRequiredItemWait(nextRequiredItemSearchTime);
                 return false;
             }
 
@@ -652,10 +650,24 @@ public class VillagerJobController : MonoBehaviour
 
     private void WaitForRequiredItem()
     {
+        EnterRequiredItemWait(Time.time + jobDefinition.resourceSearchRetrySeconds);
+    }
+
+    private void EnterRequiredItemWait(float nextSearchTime)
+    {
+        if (!isWaitingForRequiredItem
+            && jobDefinition != null
+            && jobDefinition.requiredEquippedItemType.HasValue)
+        {
+            MessageSystem.SendVillagerMessage(
+                villager,
+                "I don't have the " + jobDefinition.requiredEquippedItemType.Value
+                    + " I need to do this job.");
+        }
+
         isWaitingForRequiredItem = true;
         hasRequiredItemAvailable = false;
-        nextRequiredItemSearchTime =
-            Time.time + jobDefinition.resourceSearchRetrySeconds;
+        nextRequiredItemSearchTime = nextSearchTime;
     }
 
     private void ClearRequiredItemWaiting()
@@ -1505,6 +1517,19 @@ public class VillagerJobController : MonoBehaviour
     public void ReleaseForagingResource()
     {
         ReleaseForagingResource(MapManager.Instance);
+    }
+
+    internal bool TrySkipUnreachableForagingResource(MapManager mapManager)
+    {
+        if (foragingResource == null)
+        {
+            return false;
+        }
+
+        unreachableResources.Add(foragingResource);
+        ReleaseForagingResource(mapManager);
+        nextResourceSearchTime = 0f;
+        return true;
     }
 
     private bool UpdateForaging(bool isForagerJob)

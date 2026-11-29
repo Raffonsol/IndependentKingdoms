@@ -23,6 +23,7 @@ public class GameSaveSnapshot
     public GameSaveCommunityStorage[] communityStorages;
     public GameSaveRoad[] roads;
     public GameSaveMonster[] monsters;
+    public string[] messages;
     [NonSerialized] public bool hasLegacyResourceTransforms;
 }
 
@@ -259,10 +260,11 @@ public static class GameSaveManager
         Player player = Player.Instance;
         MapManager mapManager = MapManager.Instance;
         MonsterManager monsterManager = MonsterManager.Instance;
-        if (player == null || mapManager == null || monsterManager == null)
+        MessageSystem messageSystem = MessageSystem.Instance;
+        if (player == null || mapManager == null || monsterManager == null || messageSystem == null)
         {
             Debug.LogError(
-                "Cannot load a game without active Player, MapManager, and MonsterManager components.");
+                "Cannot load a game without active Player, MapManager, MonsterManager, and MessageSystem components.");
             pendingSnapshot = null;
             return false;
         }
@@ -287,6 +289,12 @@ public static class GameSaveManager
             return false;
         }
 
+        if (!messageSystem.RestoreMessages(snapshot.messages))
+        {
+            pendingSnapshot = null;
+            return false;
+        }
+
         pendingSnapshot = null;
         return true;
     }
@@ -297,10 +305,11 @@ public static class GameSaveManager
         Player player = Player.Instance;
         MapManager mapManager = MapManager.Instance;
         MonsterManager monsterManager = MonsterManager.Instance;
-        if (player == null || mapManager == null || monsterManager == null)
+        MessageSystem messageSystem = MessageSystem.Instance;
+        if (player == null || mapManager == null || monsterManager == null || messageSystem == null)
         {
             Debug.LogError(
-                "Cannot capture a game save without active Player, MapManager, and MonsterManager components.");
+                "Cannot capture a game save without active Player, MapManager, MonsterManager, and MessageSystem components.");
             return false;
         }
 
@@ -318,7 +327,8 @@ public static class GameSaveManager
             outcrops = CaptureOutcrops(mapManager),
             communityStorages = CaptureCommunityStorages(mapManager),
             roads = CaptureRoads(mapManager),
-            monsters = CaptureMonsters(monsterManager)
+            monsters = CaptureMonsters(monsterManager),
+            messages = messageSystem.GetMessagesForSave()
         };
 
         if (capturedSnapshot.villagers == null
@@ -328,7 +338,8 @@ public static class GameSaveManager
             || capturedSnapshot.outcrops == null
             || capturedSnapshot.communityStorages == null
             || capturedSnapshot.roads == null
-            || capturedSnapshot.monsters == null)
+            || capturedSnapshot.monsters == null
+            || capturedSnapshot.messages == null)
         {
             return false;
         }
@@ -1941,6 +1952,23 @@ public static class GameSaveManager
                     + gameData.playerSettings.summonVillagerManaCostIncrement > int.MaxValue))
         {
             return false;
+        }
+
+        if (snapshot.messages != null)
+        {
+            if (gameData.uiSettings == null
+                || snapshot.messages.Length > gameData.uiSettings.messageHistoryLimit)
+            {
+                return false;
+            }
+
+            foreach (string message in snapshot.messages)
+            {
+                if (string.IsNullOrWhiteSpace(message))
+                {
+                    return false;
+                }
+            }
         }
 
         foreach (GameSaveResourceAmount resource in snapshot.playerResources)

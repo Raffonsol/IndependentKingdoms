@@ -12,7 +12,9 @@
         "damagePopupRiseSpeedPixelsPerSecond": 36,
         "damagePopupDurationSeconds": 0.9,
         "damagePopupFontSize": 24,
-        "damagePopupColor": { "r": 1, "g": 0, "b": 0, "a": 1 }
+        "damagePopupColor": { "r": 1, "g": 0, "b": 0, "a": 1 },
+        "messageHistoryLimit": 40,
+        "messageVisibleCount": 6
     },
     "mapSettings": {
         "mapSize": { "x": 1000, "y": 1000 },
@@ -146,6 +148,7 @@
             "helpfulConstruction": true
         },
         "foodResourceSearchRetrySeconds": 1,
+        "resourceSearchRetrySeconds": 1,
         "housingSearchAttemptsBeforePause": 3,
         "housingSearchRetrySeconds": 3,
         "pathFailureStuckDurationSeconds": 5,

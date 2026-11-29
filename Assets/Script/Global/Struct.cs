@@ -385,6 +385,8 @@ public class UISettings
     public float damagePopupDurationSeconds = 0.9f;
     public float damagePopupFontSize = 24f;
     public Color damagePopupColor = Color.red;
+    public int messageHistoryLimit = 40;
+    public int messageVisibleCount = 6;
 }
 
 [Serializable]
@@ -615,6 +617,7 @@ public class VillagerSettings
     public float lootPickupOperationPriority = 20f;
     public float preferredLootPickupOperationPriority = 500f;
     public float foodResourceSearchRetrySeconds = 1f;
+    public float resourceSearchRetrySeconds = 1f;
     public int housingSearchAttemptsBeforePause = 3;
     public float housingSearchRetrySeconds = 3f;
     public float pathFailureStuckDurationSeconds = 5f;

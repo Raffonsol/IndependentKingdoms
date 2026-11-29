@@ -7701,7 +7701,7 @@ public class MapManager : MonoBehaviour
 
         if (!player.CanSummonVillager)
         {
-            Debug.LogWarning(
+            MessageSystem.SendSystemMessage(
                 "Villager summoning requires " + player.SummonVillagerManaCost + " Mana.",
                 this);
             return;
@@ -7748,7 +7748,7 @@ public class MapManager : MonoBehaviour
         {
             if (!player.CanSummonVillager)
             {
-                Debug.LogWarning(
+                MessageSystem.SendSystemMessage(
                     "Villager summoning requires " + player.SummonVillagerManaCost + " Mana.",
                     this);
             }
@@ -7767,7 +7767,7 @@ public class MapManager : MonoBehaviour
             }
             else if (!TryGetRoadKeyPoint(mouseWorldPosition, settings.keyPointSelectionRadius, out roadStartPoint))
             {
-                Debug.LogWarning(
+                MessageSystem.SendSystemMessage(
                     "A new road must start within " + settings.keyPointSelectionRadius
                     + " world units of an existing road keyPoint.",
                     this);
@@ -7782,7 +7782,7 @@ public class MapManager : MonoBehaviour
             if (TryGetResourceObjectAtCell(startCell, out ResourceObject blockingResource)
                 && blockingResource != null)
             {
-                Debug.LogWarning(
+                MessageSystem.SendSystemMessage(
                     "Road start rejected: grid cell " + startCell
                     + " is occupied by " + blockingResource.Type + ".",
                     this);
@@ -7909,7 +7909,7 @@ public class MapManager : MonoBehaviour
         addedKeyPoints = new List<Vector3>();
         if (!TryValidateRoad(startPoint, endPoint, out List<Vector3> roadPath, out string failureReason))
         {
-            Debug.LogWarning("Road build rejected: " + failureReason, this);
+            MessageSystem.SendSystemMessage("Road build rejected: " + failureReason, this);
             return false;
         }
 
@@ -7948,7 +7948,7 @@ public class MapManager : MonoBehaviour
                 }
             }))
             {
-                Debug.LogWarning(
+                MessageSystem.SendSystemMessage(
                     "Road build rejected: building " + newKeyPointCount + " KeyPoint(s) requires "
                     + manaCostAmount + " Mana.",
                     this);

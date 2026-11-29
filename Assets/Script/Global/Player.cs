@@ -339,7 +339,7 @@ public class Player : MonoBehaviour
         MapManager mapManager = MapManager.Instance;
         if (mapManager == null || !mapManager.IsPositionAvailableForMovement(position))
         {
-            Debug.LogWarning(
+            MessageSystem.SendSystemMessage(
                 "A villager cannot be summoned onto water or another blocked map cell.",
                 this);
             return false;
