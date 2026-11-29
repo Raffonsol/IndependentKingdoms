@@ -94,6 +94,8 @@ public class VillagerHoverTooltip : HoverTooltip
                 return "Looking for food";
             case VillagerBehaviorMode.Foraging:
                 return "Foraging";
+            case VillagerBehaviorMode.Stuck:
+                return "Stuck";
             default:
                 Debug.LogError("Villager behavior has an unsupported mode.", this);
                 return "Activity: Unknown";

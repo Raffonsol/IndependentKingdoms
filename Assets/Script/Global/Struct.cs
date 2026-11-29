@@ -390,7 +390,10 @@ public class UISettings
 [Serializable]
 public class MapSettings
 {
+    public Vector2 mapSize = new Vector2(1000f, 1000f);
     public float gridCellSize = 2f;
+    public WaterGenerationSettings waterGenerationSettings = new WaterGenerationSettings();
+    public WaterVisualSettings waterVisualSettings = new WaterVisualSettings();
     public float roadMovementSpeedMultiplier = 1.2f;
     public float roadMovementBonusRange = 1f;
     public float keyPointSelectionRadius = 9f;
@@ -403,6 +406,28 @@ public class MapSettings
     public float roadEndpointKeyPointClearance = 9f;
     public int manaCostPerKeyPoint = 1;
     public float stuckMovementTimeoutSeconds = 2f;
+}
+
+[Serializable]
+public class WaterGenerationSettings
+{
+    public int edgeWaterWidthCells = 3;
+    public int edgeCoveragePercentPerEdge = 35;
+    public int riverCount = 2;
+    public int minimumRiverWidthCells = 3;
+    public int maximumRiverWidthCells = 5;
+    public int riverMeanderAmplitudeCells = 10;
+    public int riverControlPointCount = 5;
+    public int randomSeed;
+}
+
+[Serializable]
+public class WaterVisualSettings
+{
+    public float patternWorldWidth = 32f;
+    public float verticalScrollSpeed = 0.2f;
+    public float mainLayerOpacity = 1f;
+    public float spumeLayerOpacity = 1f;
 }
 
 [Serializable]
@@ -590,6 +615,7 @@ public class VillagerSettings
     public float foodResourceSearchRetrySeconds = 1f;
     public int housingSearchAttemptsBeforePause = 3;
     public float housingSearchRetrySeconds = 3f;
+    public float pathFailureStuckDurationSeconds = 5f;
     public float gatheringDistance = 1.2f;
     public float gatheringPauseDurationSeconds = 1.65f;
     public float handMotionDurationSeconds = 0.35f;
@@ -972,7 +998,8 @@ public enum VillagerBehaviorMode
     LookingForFood,
     Foraging,
     LoadingToStorage,
-    WorkingOnHome
+    WorkingOnHome,
+    Stuck
 }
 
 [Serializable]

@@ -86,6 +86,9 @@
         {"type": "LastPart","value": "i",
             "worksForMen": false,"worksForWomen": true
         },
+          {"type": "LastPart","value": "al",
+            "worksForMen": false,"worksForWomen": true
+        },
         {"type": "LastPart","value": "nefer",
             "worksForMen": false,"worksForWomen": true
         },
@@ -100,6 +103,12 @@
         },
         {"type": "FirstPart","value": "Marsh",
             "worksForMen": true,"worksForWomen": false
+        },
+         {"type": "FirstPart","value": "M",
+            "worksForMen": true,"worksForWomen": false
+        },
+         {"type": "FirstPart","value": "Ni",
+            "worksForMen": false,"worksForWomen": true
         },
         {"type": "LastPart","value": "olt",
             "worksForMen": true,"worksForWomen": false
@@ -146,6 +155,12 @@
         {"type": "FullName","value": "Kalam",
             "worksForMen": true,"worksForWomen": false
         },
+        {"type": "FullName","value": "Gloria",
+            "worksForMen": false,"worksForWomen": true
+        },
+         {"type": "FirstPart","value": "Gloria",
+            "worksForMen": false,"worksForWomen": true
+        },
         {"type": "FullName","value": "Felisin",
             "worksForMen": false,"worksForWomen": true
         },
@@ -184,6 +199,9 @@
         },
         {"type": "FirstPart","value": "Ead",
             "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "FirstPart","value": "Wes",
+            "worksForMen": true,"worksForWomen": false
         },
         {"type": "FullName","value": "Eadwin",
             "worksForMen": false,"worksForWomen": true
@@ -332,11 +350,14 @@
         {"type": "FullName","value": "Sylvanna",
             "worksForMen": false,"worksForWomen": true
         },
-        {"type": "LastPart","value": "ia",
+        {"type": "LastPart","value": "e",
             "worksForMen": false,"worksForWomen": true
         },
         {"type": "LastPart","value": "n",
             "worksForMen": true,"worksForWomen": false
+        },
+         {"type": "LastPart","value": "l",
+            "worksForMen": true,"worksForWomen": true
         },
         {"type": "LastPart","value": "i",
             "worksForMen": false,"worksForWomen": true
@@ -401,6 +422,15 @@
         {"type": "FirstPart","value": "Mari",
             "worksForMen": false,"worksForWomen": true
         },
+         {"type": "FirstPart","value": "Neth",
+            "worksForMen": true,"worksForWomen": false
+        },
+        {"type": "LastPart","value": "para",
+            "worksForMen": true,"worksForWomen": true
+        },
+        {"type": "FirstPart","value": "Ai",
+            "worksForMen": false,"worksForWomen": true
+        },
         {"type": "LastPart","value": "ardo",
             "worksForMen": true,"worksForWomen": false
         },
@@ -446,7 +476,7 @@
         {"type": "FirstPart","value": "Ami",
             "worksForMen": false,"worksForWomen": true
         },
-        {"type": "LastPart","value": "al",
+        {"type": "LastPart","value": "ia",
             "worksForMen": true,"worksForWomen": false
         },
         {"type": "FirstPart","value": "Ric",
@@ -478,5 +508,16 @@
             "worksForMen": true,
             "worksForWomen": false
         }
+    ],
+    "nameReplacements": [
+        { "searchText": "cn", "replacementText": "cken" },
+        { "searchText": "zn", "replacementText": "zzen" },
+        { "searchText": "gf", "replacementText": "giff" },
+        { "searchText": "shd", "replacementText": "sh" },
+        { "searchText": "ngn", "replacementText": "ngwon" },
+        { "searchText": "Md", "replacementText": "Mwin" },
+        { "searchText": "Ee", "replacementText": "Enne" },
+        { "searchText": "tl", "replacementText": "tyl" },
+        { "searchText": "iai", "replacementText": "i" }
     ]
 }

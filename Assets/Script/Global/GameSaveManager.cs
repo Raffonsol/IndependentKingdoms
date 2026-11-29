@@ -16,6 +16,7 @@ public class GameSaveSnapshot
     public GameSaveVillager[] villagers;
     public GameSaveResourceObject[] resourceObjects;
     public GameSaveEnvironmentObject[] environmentObjects;
+    public GameSaveCell[] waterCells;
     public GameSaveOutcrop[] outcrops;
     public GameSaveCommunityStorage[] communityStorages;
     public GameSaveRoad[] roads;
@@ -208,7 +209,7 @@ public class GameSaveCell
 
 public static class GameSaveManager
 {
-    private const int CurrentSaveVersion = 9;
+    private const int CurrentSaveVersion = 10;
     private const string SaveDirectoryName = "Saves";
     public const string DefaultSlotName = "default";
 
@@ -309,6 +310,7 @@ public static class GameSaveManager
             villagers = CaptureVillagers(player),
             resourceObjects = CaptureResourceObjects(mapManager),
             environmentObjects = CaptureEnvironmentObjects(mapManager),
+            waterCells = CaptureWaterCells(mapManager),
             outcrops = CaptureOutcrops(mapManager),
             communityStorages = CaptureCommunityStorages(mapManager),
             roads = CaptureRoads(mapManager),
@@ -318,6 +320,7 @@ public static class GameSaveManager
         if (capturedSnapshot.villagers == null
             || capturedSnapshot.resourceObjects == null
             || capturedSnapshot.environmentObjects == null
+            || capturedSnapshot.waterCells == null
             || capturedSnapshot.outcrops == null
             || capturedSnapshot.communityStorages == null
             || capturedSnapshot.roads == null
@@ -436,6 +439,13 @@ public static class GameSaveManager
                 && !UpgradeVersion8Snapshot(loadedSnapshot))
             {
                 Debug.LogError("Could not upgrade version 8 game save: " + slotName);
+                return false;
+            }
+
+            if (loadedSnapshot != null && loadedSnapshot.version == 9
+                && !UpgradeVersion9Snapshot(loadedSnapshot))
+            {
+                Debug.LogError("Could not upgrade version 9 game save: " + slotName);
                 return false;
             }
 
@@ -741,6 +751,13 @@ public static class GameSaveManager
     private static bool UpgradeVersion8Snapshot(GameSaveSnapshot snapshot)
     {
         snapshot.environmentObjects = new GameSaveEnvironmentObject[0];
+        snapshot.version = 9;
+        return true;
+    }
+
+    private static bool UpgradeVersion9Snapshot(GameSaveSnapshot snapshot)
+    {
+        snapshot.waterCells = new GameSaveCell[0];
         snapshot.version = CurrentSaveVersion;
         return true;
     }
@@ -1661,6 +1678,11 @@ public static class GameSaveManager
         return savedObjects;
     }
 
+    private static GameSaveCell[] CaptureWaterCells(MapManager mapManager)
+    {
+        return mapManager.GetWaterCellsForSave();
+    }
+
     private static int CompareEnvironmentObjects(
         EnvironmentObject first,
         EnvironmentObject second)
@@ -1892,6 +1914,7 @@ public static class GameSaveManager
             || snapshot.villagers == null
             || snapshot.resourceObjects == null
             || snapshot.environmentObjects == null
+            || snapshot.waterCells == null
             || snapshot.outcrops == null
             || snapshot.communityStorages == null
             || snapshot.roads == null

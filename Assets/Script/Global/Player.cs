@@ -324,6 +324,15 @@ public class Player : MonoBehaviour
             return false;
         }
 
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null || !mapManager.IsPositionAvailableForMovement(position))
+        {
+            Debug.LogWarning(
+                "A villager cannot be summoned onto water or another blocked map cell.",
+                this);
+            return false;
+        }
+
         if (bodies == null || bodies.Length == 0
             || characterSettings == null
             || villagerPersonalityValues == null
@@ -559,8 +568,25 @@ public class Player : MonoBehaviour
             return;
         }
 
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            Debug.LogError("Initial villagers require an active MapManager.", this);
+            return;
+        }
+
         for (int index = 0; index < playerSettings.initialVillagerCount; index++)
         {
+            if (!mapManager.TryGetNearestAvailableCellPosition(
+                    transform.position,
+                    false,
+                    true,
+                    out Vector3 spawnPosition))
+            {
+                Debug.LogError("No unoccupied map cell is available for an initial villager.", this);
+                return;
+            }
+
             Body body = SelectBodyForInitialVillager();
             if (body == null)
             {
@@ -571,6 +597,7 @@ public class Player : MonoBehaviour
             VillagerRecord villagerRecord = CreateVillager(body);
             if (villagerRecord != null)
             {
+                villagerRecord.Villager.transform.position = spawnPosition;
                 RegisterVillager(villagerRecord.person, villagerRecord.Villager);
             }
         }

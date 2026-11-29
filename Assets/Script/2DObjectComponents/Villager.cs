@@ -26,6 +26,10 @@ public class Villager : Combatant
 
     [SerializeField] private VillagerBehaviorStage currentBehavior;
     [SerializeField, Min(0f)] private float behaviorTimer;
+    private bool isInPathFailureStuckBehavior;
+    private float pathFailureStuckTimer;
+    private VillagerBehaviorStage behaviorBeforePathFailureStuck;
+    private float behaviorTimerBeforePathFailureStuck;
 
     public Person Person { get; private set; }
     public Transform HoverAnchor { get; private set; }
@@ -1439,6 +1443,28 @@ public class Villager : Combatant
             return;
         }
 
+        if (isInPathFailureStuckBehavior)
+        {
+            pathFailureStuckTimer -= Time.deltaTime;
+            if (pathFailureStuckTimer > 0f)
+            {
+                UpdateFatigue(Time.deltaTime);
+                EndJobOperationFrame();
+                base.Update();
+                return;
+            }
+
+            EndPathFailureStuckBehavior();
+        }
+        else if (HasFailedPathRequest)
+        {
+            BeginPathFailureStuckBehavior();
+            UpdateFatigue(Time.deltaTime);
+            EndJobOperationFrame();
+            base.Update();
+            return;
+        }
+
         if (storageTripPurpose != StorageTripPurpose.None)
         {
             UpdateCommunityStorageTrip();
@@ -1479,6 +1505,48 @@ public class Villager : Combatant
         UpdateFatigue(Time.deltaTime);
         EndJobOperationFrame();
         base.Update();
+    }
+
+    private void BeginPathFailureStuckBehavior()
+    {
+        if (storageTripPurpose != StorageTripPurpose.None)
+        {
+            FinishCommunityStorageTrip(false);
+        }
+
+        if (!isSeekingFood && jobController != null)
+        {
+            jobController.PauseJobWork();
+        }
+
+        StopConstructionAssistance();
+        behaviorBeforePathFailureStuck = currentBehavior;
+        behaviorTimerBeforePathFailureStuck = behaviorTimer;
+        isInPathFailureStuckBehavior = true;
+        pathFailureStuckTimer = settings.pathFailureStuckDurationSeconds;
+        EnterBehavior(
+            VillagerBehaviorMode.Stuck,
+            settings.pathFailureStuckDurationSeconds);
+    }
+
+    private void EndPathFailureStuckBehavior()
+    {
+        isInPathFailureStuckBehavior = false;
+        pathFailureStuckTimer = 0f;
+        currentBehavior = behaviorBeforePathFailureStuck
+            ?? new VillagerBehaviorStage
+            {
+                mode = VillagerBehaviorMode.Idle,
+                duration = settings.idleBehaviorDuration,
+                isPrimary = true
+            };
+        behaviorTimer = behaviorTimerBeforePathFailureStuck;
+        behaviorBeforePathFailureStuck = null;
+        behaviorTimerBeforePathFailureStuck = 0f;
+        if (brain != null)
+        {
+            brain.ResetAfterPathFailure();
+        }
     }
 
     private void LateUpdate()

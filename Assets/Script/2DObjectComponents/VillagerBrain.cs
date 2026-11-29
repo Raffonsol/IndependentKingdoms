@@ -259,6 +259,12 @@ public class VillagerBrain : MonoBehaviour
         noWorkDecisionIsStayHome = false;
     }
 
+    public void ResetAfterPathFailure()
+    {
+        hasActiveOperation = false;
+        ResetNoWorkDecision();
+    }
+
     private bool TryRunPrioritizedOperation(
         Operation operation,
         float priority,

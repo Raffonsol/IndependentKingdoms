@@ -131,7 +131,7 @@ public class Mover : MonoBehaviour
     protected virtual void Update()
     {
         MapManager mapManager = MapManager.Instance;
-        if (mapManager != null && RecoverFromHouseOccupiedCell(mapManager))
+        if (mapManager != null && RecoverFromBlockedCell(mapManager))
         {
             FollowPath(Time.deltaTime);
             UpdateMovementAnimation();
@@ -168,7 +168,7 @@ public class Mover : MonoBehaviour
         }
     }
 
-    private bool RecoverFromHouseOccupiedCell(MapManager mapManager)
+    private bool RecoverFromBlockedCell(MapManager mapManager)
     {
         if (mapManager.GridCellSize <= 0f)
         {
@@ -177,12 +177,13 @@ public class Mover : MonoBehaviour
 
         Vector2Int currentCell = WorldPositionToGridCell(transform.position, mapManager.GridCellSize);
         if (annexWorkHousePlotException != null
-            && mapManager.IsCellInsideHousePlot(annexWorkHousePlotException, currentCell))
+            && mapManager.IsCellInsideHousePlot(annexWorkHousePlotException, currentCell)
+            && mapManager.IsCellOccupiedByHouse(currentCell))
         {
             return false;
         }
 
-        if (!mapManager.IsCellOccupiedByHouse(currentCell))
+        if (mapManager.IsCellAvailableForMovement(currentCell))
         {
             loggedMissingRecoveryCell = false;
             return false;
@@ -233,7 +234,7 @@ public class Mover : MonoBehaviour
 
         movementStuckTimer = 0f;
         Vector2Int currentCell = WorldPositionToGridCell(transform.position, mapManager.GridCellSize);
-        if (RecoverFromHouseOccupiedCell(mapManager))
+        if (RecoverFromBlockedCell(mapManager))
         {
             return;
         }

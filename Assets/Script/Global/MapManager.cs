@@ -6,10 +6,126 @@ using UnityEngine.EventSystems;
 
 public class MapManager : MonoBehaviour
 {
+    private const int WaterNorthBit = 1;
+    private const int WaterEastBit = 2;
+    private const int WaterSouthBit = 4;
+    private const int WaterWestBit = 8;
+    private const int WaterNorthEastBit = 1;
+    private const int WaterSouthEastBit = 2;
+    private const int WaterSouthWestBit = 4;
+    private const int WaterNorthWestBit = 8;
+    private static readonly Vector2Int[] PathfindingDirections =
+    {
+        Vector2Int.left,
+        Vector2Int.right,
+        Vector2Int.down,
+        Vector2Int.up,
+        new Vector2Int(-1, -1),
+        new Vector2Int(-1, 1),
+        new Vector2Int(1, -1),
+        new Vector2Int(1, 1)
+    };
+
     private sealed class AvailableHouseRecord
     {
         public HousePlotRecord housePlot;
         public GameObject houseObject;
+    }
+
+    private struct PathfindingNode
+    {
+        public Vector2Int cell;
+        public float movementCost;
+        public float estimatedTotalCost;
+    }
+
+    private sealed class PathfindingMinHeap
+    {
+        private readonly List<PathfindingNode> nodes = new List<PathfindingNode>();
+
+        public int Count
+        {
+            get { return nodes.Count; }
+        }
+
+        public void Enqueue(PathfindingNode node)
+        {
+            int index = nodes.Count;
+            nodes.Add(node);
+            while (index > 0)
+            {
+                int parentIndex = (index - 1) / 2;
+                if (!HasHigherPriority(nodes[index], nodes[parentIndex]))
+                {
+                    break;
+                }
+
+                Swap(index, parentIndex);
+                index = parentIndex;
+            }
+        }
+
+        public PathfindingNode Dequeue()
+        {
+            PathfindingNode first = nodes[0];
+            int lastIndex = nodes.Count - 1;
+            PathfindingNode last = nodes[lastIndex];
+            nodes.RemoveAt(lastIndex);
+            if (nodes.Count == 0)
+            {
+                return first;
+            }
+
+            nodes[0] = last;
+            int index = 0;
+            while (true)
+            {
+                int leftIndex = index * 2 + 1;
+                if (leftIndex >= nodes.Count)
+                {
+                    break;
+                }
+
+                int rightIndex = leftIndex + 1;
+                int bestChildIndex = rightIndex < nodes.Count
+                    && HasHigherPriority(nodes[rightIndex], nodes[leftIndex])
+                    ? rightIndex
+                    : leftIndex;
+                if (!HasHigherPriority(nodes[bestChildIndex], nodes[index]))
+                {
+                    break;
+                }
+
+                Swap(index, bestChildIndex);
+                index = bestChildIndex;
+            }
+
+            return first;
+        }
+
+        private void Swap(int firstIndex, int secondIndex)
+        {
+            PathfindingNode temporary = nodes[firstIndex];
+            nodes[firstIndex] = nodes[secondIndex];
+            nodes[secondIndex] = temporary;
+        }
+
+        private static bool HasHigherPriority(PathfindingNode first, PathfindingNode second)
+        {
+            return first.estimatedTotalCost < second.estimatedTotalCost
+                || (first.estimatedTotalCost == second.estimatedTotalCost
+                    && first.movementCost < second.movementCost);
+        }
+    }
+
+    private sealed class WaterTileSpriteSet
+    {
+        public Sprite[] isolated;
+        public Sprite[] endNorth;
+        public Sprite[] channelNorthSouth;
+        public Sprite[][] elbowNorthEastByDiagonal;
+        public Sprite[][] threeSidesWestByDiagonals;
+        public Sprite[][] fullByDiagonals;
     }
 
     [Serializable]
@@ -44,6 +160,23 @@ public class MapManager : MonoBehaviour
         ResourceObject[] result = new ResourceObject[registeredResourceObjects.Count];
         registeredResourceObjects.CopyTo(result);
         return result;
+    }
+
+    public GameSaveCell[] GetWaterCellsForSave()
+    {
+        List<Vector2Int> orderedCells = new List<Vector2Int>(waterCells);
+        orderedCells.Sort(CompareGridCells);
+        GameSaveCell[] savedCells = new GameSaveCell[orderedCells.Count];
+        for (int index = 0; index < orderedCells.Count; index++)
+        {
+            savedCells[index] = new GameSaveCell
+            {
+                x = orderedCells[index].x,
+                y = orderedCells[index].y
+            };
+        }
+
+        return savedCells;
     }
 
     public EnvironmentObject[] GetRegisteredEnvironmentObjects()
@@ -239,6 +372,17 @@ public class MapManager : MonoBehaviour
     private readonly List<Vector3> roadKeyPoints = new List<Vector3>();
     private readonly List<RoadRecord> roads = new List<RoadRecord>();
     private readonly HashSet<Vector2Int> roadCells = new HashSet<Vector2Int>();
+    private readonly HashSet<Vector2Int> waterCells = new HashSet<Vector2Int>();
+    private int[] pathComponentIds;
+    private int pathComponentRevision = -1;
+    private int pathComponentMinimumCellX;
+    private int pathComponentMinimumCellY;
+    private int pathComponentWidth;
+    private int pathComponentHeight;
+    private readonly Dictionary<Vector2Int, GameObject> waterTileObjects =
+        new Dictionary<Vector2Int, GameObject>();
+    private WaterTileSpriteSet waterTileSprites;
+    private Material waterEffectMaterial;
     private readonly Dictionary<Vector2Int, HashSet<ResourceObject>> resourceObjectsByCell =
         new Dictionary<Vector2Int, HashSet<ResourceObject>>();
     private readonly HashSet<ResourceObject> registeredResourceObjects =
@@ -284,16 +428,22 @@ public class MapManager : MonoBehaviour
     private readonly HashSet<EnvironmentObjectDefinition> loggedRuntimeEnvironmentSpawnPositionFailures =
         new HashSet<EnvironmentObjectDefinition>();
     private readonly System.Random runtimeSpawnRandom = new System.Random();
+    private readonly System.Random waterTileVariantRandom = new System.Random();
     private readonly Dictionary<CommunityStorage, Dictionary<ResourceType, List<GameObject>>>
         communityStorageIconInstances =
             new Dictionary<CommunityStorage, Dictionary<ResourceType, List<GameObject>>>();
 
-    [SerializeField] private Vector2 mapSize = new Vector2(100f, 100f);
     [SerializeField] private GameObject resourceObjectPrefab;
     [SerializeField] private GameObject environmentObjectPrefab;
+    [SerializeField] private GameObject waterTilePrefab;
     [SerializeField] private GameObject productionProgressBarPrefab;
 
     private MapSettings settings;
+    private Vector2 mapSize
+    {
+        get { return settings != null ? settings.mapSize : Vector2.zero; }
+    }
+
     private int houseStorageCapacity;
     private CommunityStorageSettings communityStorageSettings;
     private UnityEngine.Camera mapCamera;
@@ -324,6 +474,981 @@ public class MapManager : MonoBehaviour
         }
     }
 
+    private bool InitializeWaterCells()
+    {
+        if (settings == null
+            || settings.waterGenerationSettings == null
+            || settings.waterVisualSettings == null)
+        {
+            Debug.LogError("Water settings could not be loaded from GameData.", this);
+            return false;
+        }
+
+        if (!TryLoadWaterTileSprites())
+        {
+            return false;
+        }
+
+        HashSet<Vector2Int> determinedCells = DetermineWaterCells();
+        return determinedCells != null && ReplaceWaterCells(determinedCells);
+    }
+
+    private bool TryLoadWaterTileSprites()
+    {
+        Sprite[] availableSprites = Resources.LoadAll<Sprite>("Water");
+        if (availableSprites == null || availableSprites.Length == 0)
+        {
+            Debug.LogError("No water tile sprites were found in Resources/Water.", this);
+            return false;
+        }
+
+        Sprite[] isolated =
+            LoadWaterTileSpriteVariants(availableSprites, "water_isolated");
+        Sprite[] endNorth =
+            LoadWaterTileSpriteVariants(availableSprites, "water_end_n");
+        Sprite[] channelNorthSouth =
+            LoadWaterTileSpriteVariants(availableSprites, "water_channel_ns");
+        Sprite[] elbowNorthEast =
+            LoadWaterTileSpriteVariants(availableSprites, "water_elbow_ne_connected");
+        Sprite[] threeSidesWest =
+            LoadWaterTileSpriteVariants(
+                availableSprites,
+                "water_three_sides_west_shore_connected");
+        Sprite[] full = LoadWaterTileSpriteVariants(availableSprites, "water_full");
+        Sprite[] mainEffect =
+            LoadWaterTileSpriteVariants(availableSprites, "water_effect_main");
+        Sprite[] spumeEffect =
+            LoadWaterTileSpriteVariants(availableSprites, "water_effect_spume");
+        if (isolated == null
+            || endNorth == null
+            || channelNorthSouth == null
+            || elbowNorthEast == null
+            || threeSidesWest == null
+            || full == null
+            || mainEffect == null
+            || mainEffect.Length != 1
+            || spumeEffect == null
+            || spumeEffect.Length != 1)
+        {
+            if (mainEffect != null && mainEffect.Length != 1)
+            {
+                Debug.LogError("Water main-effect art must contain exactly one Sprite.", this);
+            }
+
+            if (spumeEffect != null && spumeEffect.Length != 1)
+            {
+                Debug.LogError("Water spume art must contain exactly one Sprite.", this);
+            }
+
+            return false;
+        }
+
+        if (mainEffect[0].texture == null
+            || spumeEffect[0].texture == null
+            || mainEffect[0].texture.width != spumeEffect[0].texture.width
+            || mainEffect[0].texture.height != spumeEffect[0].texture.height)
+        {
+            Debug.LogError(
+                "Water main-effect and spume textures must have matching dimensions.",
+                this);
+            return false;
+        }
+
+        Shader waterShader = Resources.Load<Shader>("Water/WaterSurface");
+        if (waterShader == null)
+        {
+            Debug.LogError("Water surface shader was not found in Resources/Water.", this);
+            return false;
+        }
+
+        waterEffectMaterial = new Material(waterShader)
+        {
+            name = "WaterSurfaceRuntime"
+        };
+        waterEffectMaterial.SetTexture("_WaterEffectMainTex", mainEffect[0].texture);
+        waterEffectMaterial.SetTexture("_WaterEffectSpumeTex", spumeEffect[0].texture);
+        float patternWorldWidth = settings.waterVisualSettings.patternWorldWidth;
+        float patternWorldHeight = patternWorldWidth
+            * mainEffect[0].texture.height
+            / mainEffect[0].texture.width;
+        waterEffectMaterial.SetVector(
+            "_PatternWorldSize",
+            new Vector4(patternWorldWidth, patternWorldHeight, 0f, 0f));
+        waterEffectMaterial.SetFloat(
+            "_VerticalScrollSpeed",
+            settings.waterVisualSettings.verticalScrollSpeed);
+        waterEffectMaterial.SetFloat(
+            "_MainLayerOpacity",
+            settings.waterVisualSettings.mainLayerOpacity);
+        waterEffectMaterial.SetFloat(
+            "_SpumeLayerOpacity",
+            settings.waterVisualSettings.spumeLayerOpacity);
+
+        // Keep per-mask slots for future notched art; use connected artwork for now.
+        Sprite[][] elbowVariants =
+        {
+            elbowNorthEast,
+            elbowNorthEast
+        };
+        Sprite[][] threeSideVariants =
+        {
+            threeSidesWest,
+            threeSidesWest,
+            threeSidesWest,
+            threeSidesWest
+        };
+        Sprite[][] fullVariants = new Sprite[16][];
+        for (int diagonalMask = 0; diagonalMask < fullVariants.Length; diagonalMask++)
+        {
+            fullVariants[diagonalMask] = full;
+        }
+
+        waterTileSprites = new WaterTileSpriteSet
+        {
+            isolated = isolated,
+            endNorth = endNorth,
+            channelNorthSouth = channelNorthSouth,
+            elbowNorthEastByDiagonal = elbowVariants,
+            threeSidesWestByDiagonals = threeSideVariants,
+            fullByDiagonals = fullVariants
+        };
+        return true;
+    }
+
+    private Sprite[] LoadWaterTileSpriteVariants(
+        Sprite[] availableSprites,
+        string assetBaseName)
+    {
+        SortedDictionary<int, Sprite> orderedVariants =
+            new SortedDictionary<int, Sprite>();
+        foreach (Sprite sprite in availableSprites)
+        {
+            if (sprite == null)
+            {
+                continue;
+            }
+
+            string spriteAssetName = sprite.texture != null
+                ? sprite.texture.name
+                : sprite.name;
+            if (!TryGetWaterSpriteVariantOrder(
+                    spriteAssetName,
+                    assetBaseName,
+                    out int variantOrder))
+            {
+                string spriteName = sprite.name;
+                int finalSeparator = spriteName.LastIndexOf('_');
+                if (finalSeparator >= 0
+                    && int.TryParse(spriteName.Substring(finalSeparator + 1), out _))
+                {
+                    spriteName = spriteName.Substring(0, finalSeparator);
+                }
+
+                if (!TryGetWaterSpriteVariantOrder(
+                        spriteName,
+                        assetBaseName,
+                        out variantOrder))
+                {
+                    continue;
+                }
+            }
+
+            if (orderedVariants.ContainsKey(variantOrder))
+            {
+                Debug.LogError(
+                    "Water tile family '" + assetBaseName
+                    + "' has duplicate variation index " + (variantOrder - 1) + ".",
+                    this);
+                return null;
+            }
+
+            orderedVariants.Add(variantOrder, sprite);
+        }
+
+        if (orderedVariants.Count == 0)
+        {
+            Debug.LogError(
+                "Water tile family '" + assetBaseName
+                + "' has no Sprite in Resources/Water.",
+                this);
+            return null;
+        }
+
+        Sprite[] variants = new Sprite[orderedVariants.Count];
+        int index = 0;
+        foreach (KeyValuePair<int, Sprite> variant in orderedVariants)
+        {
+            variants[index++] = variant.Value;
+        }
+
+        return variants;
+    }
+
+    private static bool TryGetWaterSpriteVariantOrder(
+        string spriteAssetName,
+        string assetBaseName,
+        out int variantOrder)
+    {
+        variantOrder = 0;
+        if (spriteAssetName == assetBaseName)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrEmpty(spriteAssetName)
+            || !spriteAssetName.StartsWith(assetBaseName, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string suffix = spriteAssetName.Substring(assetBaseName.Length);
+        if (suffix.StartsWith("_", StringComparison.Ordinal))
+        {
+            suffix = suffix.Substring(1);
+        }
+
+        if (!int.TryParse(suffix, out int numberedVariant) || numberedVariant < 0)
+        {
+            return false;
+        }
+
+        variantOrder = numberedVariant + 1;
+        return true;
+    }
+
+    private HashSet<Vector2Int> DetermineWaterCells()
+    {
+        WaterGenerationSettings generation = settings.waterGenerationSettings;
+        if (!TryGetMapGridCellBounds(
+                out Vector2Int minimumCell,
+                out Vector2Int maximumCell))
+        {
+            Debug.LogError("Cannot determine water cells for an invalid map grid.", this);
+            return null;
+        }
+
+        System.Random random = generation.randomSeed == 0
+            ? new System.Random()
+            : new System.Random(generation.randomSeed);
+        HashSet<Vector2Int> determinedCells = new HashSet<Vector2Int>();
+        AddIrregularCoastWater(
+            determinedCells,
+            random,
+            minimumCell,
+            maximumCell,
+            generation);
+
+        for (int riverIndex = 0; riverIndex < generation.riverCount; riverIndex++)
+        {
+            AddRandomRiver(
+                determinedCells,
+                random,
+                minimumCell,
+                maximumCell,
+                generation);
+        }
+
+        return determinedCells;
+    }
+
+    private bool TryGetMapGridCellBounds(
+        out Vector2Int minimumCell,
+        out Vector2Int maximumCell)
+    {
+        minimumCell = Vector2Int.zero;
+        maximumCell = Vector2Int.zero;
+        if (settings == null
+            || settings.gridCellSize <= 0f
+            || mapSize.x <= 0f
+            || mapSize.y <= 0f)
+        {
+            return false;
+        }
+
+        Vector2 mapMinimum = (Vector2)transform.position - mapSize * 0.5f;
+        Vector2 mapMaximum = (Vector2)transform.position + mapSize * 0.5f;
+        minimumCell = new Vector2Int(
+            Mathf.CeilToInt(mapMinimum.x / settings.gridCellSize),
+            Mathf.CeilToInt(mapMinimum.y / settings.gridCellSize));
+        maximumCell = new Vector2Int(
+            Mathf.FloorToInt(mapMaximum.x / settings.gridCellSize) - 1,
+            Mathf.FloorToInt(mapMaximum.y / settings.gridCellSize) - 1);
+        return maximumCell.x >= minimumCell.x && maximumCell.y >= minimumCell.y;
+    }
+
+    private static void AddIrregularCoastWater(
+        HashSet<Vector2Int> cells,
+        System.Random random,
+        Vector2Int minimumCell,
+        Vector2Int maximumCell,
+        WaterGenerationSettings generation)
+    {
+        if (generation.edgeCoveragePercentPerEdge <= 0)
+        {
+            return;
+        }
+
+        for (int edge = 0; edge < 4; edge++)
+        {
+            AddCoastSegment(cells, random, minimumCell, maximumCell, generation, edge);
+        }
+    }
+
+    private static void AddCoastSegment(
+        HashSet<Vector2Int> cells,
+        System.Random random,
+        Vector2Int minimumCell,
+        Vector2Int maximumCell,
+        WaterGenerationSettings generation,
+        int edge)
+    {
+        bool horizontalEdge = edge == 0 || edge == 1;
+        int edgeLength = horizontalEdge
+            ? maximumCell.y - minimumCell.y + 1
+            : maximumCell.x - minimumCell.x + 1;
+        int segmentLength = Mathf.Clamp(
+            Mathf.RoundToInt(edgeLength * generation.edgeCoveragePercentPerEdge / 100f),
+            1,
+            edgeLength);
+        int segmentStart = random.Next(0, edgeLength - segmentLength + 1);
+        int maximumDepth = horizontalEdge
+            ? maximumCell.x - minimumCell.x + 1
+            : maximumCell.y - minimumCell.y + 1;
+        int configuredDepth = Mathf.Min(generation.edgeWaterWidthCells, maximumDepth);
+        int depth = random.Next(1, configuredDepth + 1);
+
+        for (int offset = 0; offset < segmentLength; offset++)
+        {
+            if (offset > 0)
+            {
+                depth = Mathf.Clamp(depth + random.Next(-1, 2), 1, configuredDepth);
+            }
+
+            int along = segmentStart + offset;
+            for (int inward = 0; inward < depth; inward++)
+            {
+                Vector2Int cell;
+                switch (edge)
+                {
+                    case 0:
+                        cell = new Vector2Int(
+                            minimumCell.x + inward,
+                            minimumCell.y + along);
+                        break;
+                    case 1:
+                        cell = new Vector2Int(
+                            maximumCell.x - inward,
+                            minimumCell.y + along);
+                        break;
+                    case 2:
+                        cell = new Vector2Int(
+                            minimumCell.x + along,
+                            minimumCell.y + inward);
+                        break;
+                    default:
+                        cell = new Vector2Int(
+                            minimumCell.x + along,
+                            maximumCell.y - inward);
+                        break;
+                }
+
+                cells.Add(cell);
+            }
+        }
+    }
+
+    private static void AddRandomRiver(
+        HashSet<Vector2Int> cells,
+        System.Random random,
+        Vector2Int minimumCell,
+        Vector2Int maximumCell,
+        WaterGenerationSettings generation)
+    {
+        int startEdge = random.Next(0, 4);
+        int endEdge = random.Next(0, 3);
+        if (endEdge >= startEdge)
+        {
+            endEdge++;
+        }
+
+        Vector2Int start = GetRandomBoundaryCell(
+            random,
+            startEdge,
+            minimumCell,
+            maximumCell);
+        Vector2Int end = GetRandomBoundaryCell(
+            random,
+            endEdge,
+            minimumCell,
+            maximumCell);
+        List<Vector2Int> centerline = CreateRiverCenterline(
+            random,
+            start,
+            end,
+            minimumCell,
+            maximumCell,
+            generation);
+        int riverWidth = random.Next(
+            generation.minimumRiverWidthCells,
+            generation.maximumRiverWidthCells + 1);
+        AddRiverCells(cells, centerline, riverWidth, minimumCell, maximumCell);
+    }
+
+    private static Vector2Int GetRandomBoundaryCell(
+        System.Random random,
+        int edge,
+        Vector2Int minimumCell,
+        Vector2Int maximumCell)
+    {
+        switch (edge)
+        {
+            case 0:
+                return new Vector2Int(
+                    minimumCell.x,
+                    random.Next(minimumCell.y, maximumCell.y + 1));
+            case 1:
+                return new Vector2Int(
+                    maximumCell.x,
+                    random.Next(minimumCell.y, maximumCell.y + 1));
+            case 2:
+                return new Vector2Int(
+                    random.Next(minimumCell.x, maximumCell.x + 1),
+                    minimumCell.y);
+            default:
+                return new Vector2Int(
+                    random.Next(minimumCell.x, maximumCell.x + 1),
+                    maximumCell.y);
+        }
+    }
+
+    private static List<Vector2Int> CreateRiverCenterline(
+        System.Random random,
+        Vector2Int start,
+        Vector2Int end,
+        Vector2Int minimumCell,
+        Vector2Int maximumCell,
+        WaterGenerationSettings generation)
+    {
+        List<Vector2Int> controlPoints = new List<Vector2Int> { start };
+        Vector2 direction = (Vector2)(end - start);
+        Vector2 perpendicular = direction.sqrMagnitude > 0f
+            ? new Vector2(-direction.y, direction.x).normalized
+            : Vector2.zero;
+
+        for (int pointIndex = 1;
+            pointIndex <= generation.riverControlPointCount;
+            pointIndex++)
+        {
+            float progress = pointIndex / (float)(generation.riverControlPointCount + 1);
+            int offset = random.Next(
+                -generation.riverMeanderAmplitudeCells,
+                generation.riverMeanderAmplitudeCells + 1);
+            Vector2 point = Vector2.Lerp(start, end, progress)
+                + perpendicular * offset;
+            point.x = Mathf.Clamp(point.x, minimumCell.x, maximumCell.x);
+            point.y = Mathf.Clamp(point.y, minimumCell.y, maximumCell.y);
+            controlPoints.Add(new Vector2Int(
+                Mathf.RoundToInt(point.x),
+                Mathf.RoundToInt(point.y)));
+        }
+
+        controlPoints.Add(end);
+        List<Vector2Int> centerline = new List<Vector2Int>();
+        for (int index = 0; index < controlPoints.Count - 1; index++)
+        {
+            AppendGridLine(centerline, controlPoints[index], controlPoints[index + 1]);
+        }
+
+        return centerline;
+    }
+
+    private static void AppendGridLine(
+        List<Vector2Int> cells,
+        Vector2Int start,
+        Vector2Int end)
+    {
+        int x = start.x;
+        int y = start.y;
+        int deltaX = Math.Abs(end.x - start.x);
+        int stepX = start.x < end.x ? 1 : -1;
+        int deltaY = -Math.Abs(end.y - start.y);
+        int stepY = start.y < end.y ? 1 : -1;
+        int error = deltaX + deltaY;
+
+        while (true)
+        {
+            Vector2Int cell = new Vector2Int(x, y);
+            if (cells.Count == 0 || cells[cells.Count - 1] != cell)
+            {
+                cells.Add(cell);
+            }
+
+            if (x == end.x && y == end.y)
+            {
+                break;
+            }
+
+            int doubledError = 2 * error;
+            if (doubledError >= deltaY)
+            {
+                error += deltaY;
+                x += stepX;
+            }
+
+            if (doubledError <= deltaX)
+            {
+                error += deltaX;
+                y += stepY;
+            }
+        }
+    }
+
+    private static void AddRiverCells(
+        HashSet<Vector2Int> cells,
+        List<Vector2Int> centerline,
+        int width,
+        Vector2Int minimumCell,
+        Vector2Int maximumCell)
+    {
+        int minimumOffset = -((width - 1) / 2);
+        int maximumOffset = width / 2;
+        foreach (Vector2Int center in centerline)
+        {
+            for (int offsetX = minimumOffset; offsetX <= maximumOffset; offsetX++)
+            {
+                for (int offsetY = minimumOffset; offsetY <= maximumOffset; offsetY++)
+                {
+                    Vector2Int cell = center + new Vector2Int(offsetX, offsetY);
+                    if (cell.x >= minimumCell.x
+                        && cell.x <= maximumCell.x
+                        && cell.y >= minimumCell.y
+                        && cell.y <= maximumCell.y)
+                    {
+                        cells.Add(cell);
+                    }
+                }
+            }
+        }
+    }
+
+    private bool TryGetWaterTileAppearance(
+        Vector2Int cell,
+        out Sprite sprite,
+        out int counterClockwiseQuarterTurns)
+    {
+        sprite = null;
+        counterClockwiseQuarterTurns = 0;
+        if (waterTileSprites == null)
+        {
+            return false;
+        }
+
+        int cardinalMask = 0;
+        if (IsWaterVisualNeighbor(cell + Vector2Int.up))
+        {
+            cardinalMask |= WaterNorthBit;
+        }
+
+        if (IsWaterVisualNeighbor(cell + Vector2Int.right))
+        {
+            cardinalMask |= WaterEastBit;
+        }
+
+        if (IsWaterVisualNeighbor(cell + Vector2Int.down))
+        {
+            cardinalMask |= WaterSouthBit;
+        }
+
+        if (IsWaterVisualNeighbor(cell + Vector2Int.left))
+        {
+            cardinalMask |= WaterWestBit;
+        }
+
+        int diagonalMask = 0;
+        if (IsWaterVisualNeighbor(cell + new Vector2Int(1, 1)))
+        {
+            diagonalMask |= WaterNorthEastBit;
+        }
+
+        if (IsWaterVisualNeighbor(cell + new Vector2Int(1, -1)))
+        {
+            diagonalMask |= WaterSouthEastBit;
+        }
+
+        if (IsWaterVisualNeighbor(cell + new Vector2Int(-1, -1)))
+        {
+            diagonalMask |= WaterSouthWestBit;
+        }
+
+        if (IsWaterVisualNeighbor(cell + new Vector2Int(-1, 1)))
+        {
+            diagonalMask |= WaterNorthWestBit;
+        }
+
+        int cardinalCount = CountWaterMaskBits(cardinalMask);
+        if (cardinalCount == 0)
+        {
+            sprite = SelectRandomWaterTileSprite(waterTileSprites.isolated);
+            return true;
+        }
+
+        if (cardinalCount == 1)
+        {
+            if (!TryGetWaterTileRotation(
+                    WaterNorthBit,
+                    cardinalMask,
+                    out counterClockwiseQuarterTurns))
+            {
+                return false;
+            }
+
+            sprite = SelectRandomWaterTileSprite(waterTileSprites.endNorth);
+            return true;
+        }
+
+        if (cardinalCount == 2)
+        {
+            if (cardinalMask == (WaterNorthBit | WaterSouthBit))
+            {
+                sprite = SelectRandomWaterTileSprite(waterTileSprites.channelNorthSouth);
+                return true;
+            }
+
+            if (cardinalMask == (WaterEastBit | WaterWestBit))
+            {
+                sprite = SelectRandomWaterTileSprite(waterTileSprites.channelNorthSouth);
+                counterClockwiseQuarterTurns = 1;
+                return true;
+            }
+
+            if (!TryGetWaterTileRotation(
+                    WaterNorthBit | WaterEastBit,
+                    cardinalMask,
+                    out counterClockwiseQuarterTurns))
+            {
+                return false;
+            }
+
+            int canonicalDiagonals = RotateWaterDiagonalMask(
+                diagonalMask,
+                (4 - counterClockwiseQuarterTurns) % 4);
+            int northEastConnected =
+                (canonicalDiagonals & WaterNorthEastBit) != 0 ? 1 : 0;
+            sprite = SelectRandomWaterTileSprite(
+                waterTileSprites.elbowNorthEastByDiagonal[northEastConnected]);
+            return true;
+        }
+
+        if (cardinalCount == 3)
+        {
+            int canonicalThreeSideMask = WaterNorthBit | WaterEastBit | WaterSouthBit;
+            if (!TryGetWaterTileRotation(
+                    canonicalThreeSideMask,
+                    cardinalMask,
+                    out counterClockwiseQuarterTurns))
+            {
+                return false;
+            }
+
+            int canonicalDiagonals = RotateWaterDiagonalMask(
+                diagonalMask,
+                (4 - counterClockwiseQuarterTurns) % 4);
+            int cornerMask = 0;
+            if ((canonicalDiagonals & WaterNorthEastBit) != 0)
+            {
+                cornerMask |= 1;
+            }
+
+            if ((canonicalDiagonals & WaterSouthEastBit) != 0)
+            {
+                cornerMask |= 2;
+            }
+
+            sprite = SelectRandomWaterTileSprite(
+                waterTileSprites.threeSidesWestByDiagonals[cornerMask]);
+            return true;
+        }
+
+        int canonicalFullDiagonals = GetCanonicalWaterDiagonalMask(
+            diagonalMask,
+            out counterClockwiseQuarterTurns);
+        sprite = SelectRandomWaterTileSprite(
+            waterTileSprites.fullByDiagonals[canonicalFullDiagonals]);
+        return true;
+    }
+
+    private Sprite SelectRandomWaterTileSprite(Sprite[] variants)
+    {
+        if (variants == null || variants.Length == 0)
+        {
+            return null;
+        }
+
+        return variants[waterTileVariantRandom.Next(variants.Length)];
+    }
+
+    private bool IsWaterVisualNeighbor(Vector2Int cell)
+    {
+        return waterCells.Contains(cell) || !IsCellInsideMap(cell);
+    }
+
+    private static int CountWaterMaskBits(int mask)
+    {
+        int count = 0;
+        while (mask != 0)
+        {
+            count += mask & 1;
+            mask >>= 1;
+        }
+
+        return count;
+    }
+
+    private static bool TryGetWaterTileRotation(
+        int canonicalCardinalMask,
+        int targetCardinalMask,
+        out int counterClockwiseQuarterTurns)
+    {
+        for (int quarterTurns = 0; quarterTurns < 4; quarterTurns++)
+        {
+            if (RotateWaterCardinalMask(canonicalCardinalMask, quarterTurns)
+                == targetCardinalMask)
+            {
+                counterClockwiseQuarterTurns = quarterTurns;
+                return true;
+            }
+        }
+
+        counterClockwiseQuarterTurns = 0;
+        return false;
+    }
+
+    private static int RotateWaterCardinalMask(int mask, int quarterTurns)
+    {
+        for (int turn = 0; turn < quarterTurns; turn++)
+        {
+            int rotated = 0;
+            if ((mask & WaterNorthBit) != 0)
+            {
+                rotated |= WaterWestBit;
+            }
+
+            if ((mask & WaterEastBit) != 0)
+            {
+                rotated |= WaterNorthBit;
+            }
+
+            if ((mask & WaterSouthBit) != 0)
+            {
+                rotated |= WaterEastBit;
+            }
+
+            if ((mask & WaterWestBit) != 0)
+            {
+                rotated |= WaterSouthBit;
+            }
+
+            mask = rotated;
+        }
+
+        return mask;
+    }
+
+    private static int RotateWaterDiagonalMask(int mask, int quarterTurns)
+    {
+        for (int turn = 0; turn < quarterTurns; turn++)
+        {
+            int rotated = 0;
+            if ((mask & WaterNorthEastBit) != 0)
+            {
+                rotated |= WaterNorthWestBit;
+            }
+
+            if ((mask & WaterNorthWestBit) != 0)
+            {
+                rotated |= WaterSouthWestBit;
+            }
+
+            if ((mask & WaterSouthWestBit) != 0)
+            {
+                rotated |= WaterSouthEastBit;
+            }
+
+            if ((mask & WaterSouthEastBit) != 0)
+            {
+                rotated |= WaterNorthEastBit;
+            }
+
+            mask = rotated;
+        }
+
+        return mask;
+    }
+
+    private static int GetCanonicalWaterDiagonalMask(
+        int mask,
+        out int counterClockwiseQuarterTurns)
+    {
+        int canonicalMask = mask;
+        counterClockwiseQuarterTurns = 0;
+        for (int quarterTurns = 1; quarterTurns < 4; quarterTurns++)
+        {
+            int rotatedMask = RotateWaterDiagonalMask(mask, quarterTurns);
+            if (rotatedMask < canonicalMask)
+            {
+                canonicalMask = rotatedMask;
+                counterClockwiseQuarterTurns = (4 - quarterTurns) % 4;
+            }
+        }
+
+        return canonicalMask;
+    }
+
+    private bool ReplaceWaterCells(IEnumerable<Vector2Int> cells)
+    {
+        if (waterTilePrefab == null)
+        {
+            Debug.LogError("MapManager requires a water tile prefab.", this);
+            return false;
+        }
+
+        if (waterEffectMaterial == null)
+        {
+            Debug.LogError("Water effects material has not been initialized.", this);
+            return false;
+        }
+
+        SpriteRenderer prefabRenderer =
+            waterTilePrefab.GetComponentInChildren<SpriteRenderer>();
+        if (prefabRenderer == null)
+        {
+            Debug.LogError("The water tile prefab requires a SpriteRenderer.", waterTilePrefab);
+            return false;
+        }
+
+        HashSet<Vector2Int> uniqueCells = new HashSet<Vector2Int>();
+        foreach (Vector2Int cell in cells)
+        {
+            if (!IsCellInsideMap(cell) || !uniqueCells.Add(cell))
+            {
+                Debug.LogError("Water cells must be unique and inside the map.", this);
+                return false;
+            }
+        }
+
+        List<Vector2Int> orderedCells = new List<Vector2Int>(uniqueCells);
+        orderedCells.Sort(CompareGridCells);
+        ClearWaterTiles();
+        waterCells.UnionWith(uniqueCells);
+
+        foreach (Vector2Int cell in orderedCells)
+        {
+            if (!TryGetWaterTileAppearance(
+                    cell,
+                    out Sprite sprite,
+                    out int counterClockwiseQuarterTurns)
+                || sprite == null
+                || sprite.bounds.size.x <= 0f
+                || sprite.bounds.size.y <= 0f)
+            {
+                Debug.LogError("Could not select a valid water tile sprite.", this);
+                ClearWaterTiles();
+                return false;
+            }
+
+            Vector3 position = GridCellToWorldPosition(cell, settings.gridCellSize);
+            position.z = MapCenter.z;
+            GameObject tile = Instantiate(
+                waterTilePrefab,
+                position,
+                Quaternion.identity,
+                transform);
+            if (tile == null)
+            {
+                Debug.LogError("Failed to instantiate a water tile.", this);
+                ClearWaterTiles();
+                return false;
+            }
+
+            SpriteRenderer tileRenderer = tile.GetComponentInChildren<SpriteRenderer>();
+            if (tileRenderer == null)
+            {
+                Debug.LogError("An instantiated water tile has no SpriteRenderer.", tile);
+                Destroy(tile);
+                ClearWaterTiles();
+                return false;
+            }
+
+            tile.name = "WaterTile";
+            tileRenderer.sprite = sprite;
+            tileRenderer.sharedMaterial = waterEffectMaterial;
+            Vector2 spriteSize = sprite.bounds.size;
+            tile.transform.localScale = new Vector3(
+                settings.gridCellSize / spriteSize.x,
+                settings.gridCellSize / spriteSize.y,
+                1f);
+            tile.transform.rotation = Quaternion.Euler(
+                0f,
+                0f,
+                counterClockwiseQuarterTurns * 90f);
+            waterTileObjects.Add(cell, tile);
+        }
+
+        PathfindingRevision++;
+        return true;
+    }
+
+    private bool RestoreWaterCells(GameSaveCell[] savedCells)
+    {
+        if (savedCells == null)
+        {
+            Debug.LogError("Cannot restore water cells from missing save data.", this);
+            return false;
+        }
+
+        List<Vector2Int> cells = new List<Vector2Int>(savedCells.Length);
+        HashSet<Vector2Int> uniqueCells = new HashSet<Vector2Int>();
+        foreach (GameSaveCell savedCell in savedCells)
+        {
+            if (savedCell == null)
+            {
+                Debug.LogError("Cannot restore an invalid saved water cell.", this);
+                return false;
+            }
+
+            Vector2Int cell = new Vector2Int(savedCell.x, savedCell.y);
+            if (!IsCellInsideMap(cell) || !uniqueCells.Add(cell))
+            {
+                Debug.LogError("Saved water cells must be unique and inside the map.", this);
+                return false;
+            }
+
+            cells.Add(cell);
+        }
+
+        return ReplaceWaterCells(cells);
+    }
+
+    private void ClearWaterTiles()
+    {
+        foreach (GameObject tile in waterTileObjects.Values)
+        {
+            if (tile != null)
+            {
+                Destroy(tile);
+            }
+        }
+
+        waterTileObjects.Clear();
+        waterCells.Clear();
+    }
+
+    private static int CompareGridCells(Vector2Int first, Vector2Int second)
+    {
+        int xComparison = first.x.CompareTo(second.x);
+        return xComparison != 0 ? xComparison : first.y.CompareTo(second.y);
+    }
+
     private IEnumerator RestorePendingGameAfterInitialization()
     {
         yield return null;
@@ -339,6 +1464,7 @@ public class MapManager : MonoBehaviour
             || snapshot.roads == null
             || snapshot.resourceObjects == null
             || snapshot.environmentObjects == null
+            || snapshot.waterCells == null
             || snapshot.outcrops == null
             || snapshot.communityStorages == null)
         {
@@ -347,6 +1473,7 @@ public class MapManager : MonoBehaviour
         }
 
         ClearDroppedLoot();
+        ClearWaterTiles();
         ResourceObject[] existingResources = GetRegisteredResourceObjects();
         foreach (ResourceObject resourceObject in existingResources)
         {
@@ -377,7 +1504,8 @@ public class MapManager : MonoBehaviour
         communityStorages.Clear();
         communityStorageIconInstances.Clear();
 
-        if (!RestoreRoads(snapshot.roads)
+        if (!RestoreWaterCells(snapshot.waterCells)
+            || !RestoreRoads(snapshot.roads)
             || !RestoreResourceObjects(snapshot.resourceObjects)
             || !RestoreOutcrops(snapshot.outcrops)
             || !RestoreEnvironmentObjects(snapshot.environmentObjects)
@@ -635,6 +1763,12 @@ public class MapManager : MonoBehaviour
 
             foreach (Vector2Int cell in cellsToAdd)
             {
+                if (waterCells.Contains(cell))
+                {
+                    Debug.LogError("A saved road overlaps an occupied water cell.", this);
+                    return false;
+                }
+
                 roadCells.Add(cell);
             }
 
@@ -654,6 +1788,7 @@ public class MapManager : MonoBehaviour
                 || savedObject.remainingResources == null
                 || !TryParseCell(savedObject.gridCell, out Vector2Int cell)
                 || !TryParseSavePosition(savedObject.position, out Vector3 position)
+                || waterCells.Contains(cell)
                 || roadCells.Contains(cell)
                 || resourceObjectsByCell.ContainsKey(cell)
                 || environmentObjectsByCell.ContainsKey(cell))
@@ -903,6 +2038,7 @@ public class MapManager : MonoBehaviour
                     }
 
                     if (roadCells.Contains(cell)
+                        || waterCells.Contains(cell)
                         || resourceObjectsByCell.ContainsKey(cell)
                         || environmentObjectsByCell.ContainsKey(cell)
                         || claimedHouseCells.Contains(cell)
@@ -1101,6 +2237,7 @@ public class MapManager : MonoBehaviour
                 {
                     Vector2Int cell = new Vector2Int(origin.x + x, origin.y + y);
                     if (roadCells.Contains(cell)
+                        || waterCells.Contains(cell)
                         || resourceObjectsByCell.ContainsKey(cell)
                         || environmentObjectsByCell.ContainsKey(cell)
                         || !communityStorageCells.Add(cell))
@@ -1294,6 +2431,11 @@ public class MapManager : MonoBehaviour
     public IEnumerable<Vector2Int> OccupiedEnvironmentCells
     {
         get { return environmentObjectsByCell.Keys; }
+    }
+
+    public IEnumerable<Vector2Int> OccupiedWaterCells
+    {
+        get { return waterCells; }
     }
 
     public IEnumerable<Vector2Int> RoadCells
@@ -2315,9 +3457,19 @@ public class MapManager : MonoBehaviour
             && !IsCellBlocked(cell);
     }
 
+    public bool IsPositionAvailableForMovement(Vector3 position)
+    {
+        return settings != null
+            && settings.gridCellSize > 0f
+            && IsCellAvailableForMovement(
+                WorldPositionToGridCell(position, settings.gridCellSize));
+    }
+
     public bool IsCellOccupiedByMapObject(Vector2Int cell)
     {
-        return IsResourceCellOccupied(cell) || IsEnvironmentCellOccupied(cell);
+        return waterCells.Contains(cell)
+            || IsResourceCellOccupied(cell)
+            || IsEnvironmentCellOccupied(cell);
     }
 
     public bool TryGetNearestAvailableCellPosition(
@@ -2340,6 +3492,7 @@ public class MapManager : MonoBehaviour
         int maximumCellY = Mathf.CeilToInt(mapMaximum.y / settings.gridCellSize) - 1;
         int nearestDistanceSquared = int.MaxValue;
         List<Vector2Int> nearestCells = new List<Vector2Int>();
+        HashSet<Vector2Int> occupiedActorCells = GetOccupiedActorCells();
 
         for (int x = minimumCellX; x <= maximumCellX; x++)
         {
@@ -2348,7 +3501,8 @@ public class MapManager : MonoBehaviour
                 Vector2Int candidate = new Vector2Int(x, y);
                 if ((excludeOriginCell && candidate == originCell)
                     || !IsCellInsideMap(candidate)
-                    || IsCellBlocked(candidate))
+                    || IsCellOccupiedForResourceSpawn(candidate, false)
+                    || occupiedActorCells.Contains(candidate))
                 {
                     continue;
                 }
@@ -2382,7 +3536,29 @@ public class MapManager : MonoBehaviour
         return true;
     }
 
-    public bool TryGetRandomMapCellPosition(out Vector3 position)
+    public bool TryGetNearestAvailableCellPosition(
+        Vector3 originPosition,
+        bool excludeOriginCell,
+        bool chooseRandomNearestCell,
+        out Vector3 position)
+    {
+        position = Vector3.zero;
+        if (settings == null || settings.gridCellSize <= 0f)
+        {
+            return false;
+        }
+
+        Vector2Int originCell = WorldPositionToGridCell(
+            originPosition,
+            settings.gridCellSize);
+        return TryGetNearestAvailableCellPosition(
+            originCell,
+            excludeOriginCell,
+            chooseRandomNearestCell,
+            out position);
+    }
+
+    public bool TryGetRandomAvailableMapCellPosition(out Vector3 position)
     {
         position = Vector3.zero;
         if (settings == null || settings.gridCellSize <= 0f || mapSize.x <= 0f || mapSize.y <= 0f)
@@ -2401,17 +3577,92 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
-        Vector2Int cell = new Vector2Int(
-            UnityEngine.Random.Range(minimumCellX, maximumCellX + 1),
-            UnityEngine.Random.Range(minimumCellY, maximumCellY + 1));
-        if (!IsCellInsideMap(cell))
+        const int randomAttempts = 64;
+        for (int attempt = 0; attempt < randomAttempts; attempt++)
+        {
+            Vector2Int candidate = new Vector2Int(
+                UnityEngine.Random.Range(minimumCellX, maximumCellX + 1),
+                UnityEngine.Random.Range(minimumCellY, maximumCellY + 1));
+            if (!IsCellInsideMap(candidate)
+                || IsCellOccupiedForResourceSpawn(candidate))
+            {
+                continue;
+            }
+
+            position = GridCellToWorldPosition(candidate, settings.gridCellSize);
+            position.z = MapCenter.z;
+            return true;
+        }
+
+        HashSet<Vector2Int> occupiedActorCells = GetOccupiedActorCells();
+        int availableCellCount = 0;
+        Vector2Int selectedCell = Vector2Int.zero;
+        for (int x = minimumCellX; x <= maximumCellX; x++)
+        {
+            for (int y = minimumCellY; y <= maximumCellY; y++)
+            {
+                Vector2Int candidate = new Vector2Int(x, y);
+                if (!IsCellInsideMap(candidate)
+                    || IsCellOccupiedForResourceSpawn(candidate, false)
+                    || occupiedActorCells.Contains(candidate))
+                {
+                    continue;
+                }
+
+                availableCellCount++;
+                if (UnityEngine.Random.Range(0, availableCellCount) == 0)
+                {
+                    selectedCell = candidate;
+                }
+            }
+        }
+
+        if (availableCellCount == 0)
         {
             return false;
         }
 
-        position = GridCellToWorldPosition(cell, settings.gridCellSize);
+        position = GridCellToWorldPosition(selectedCell, settings.gridCellSize);
         position.z = MapCenter.z;
         return true;
+    }
+
+    private HashSet<Vector2Int> GetOccupiedActorCells()
+    {
+        HashSet<Vector2Int> occupiedActorCells = new HashSet<Vector2Int>();
+        if (settings == null || settings.gridCellSize <= 0f)
+        {
+            return occupiedActorCells;
+        }
+
+        Player player = Player.Instance;
+        if (player != null)
+        {
+            foreach (VillagerRecord record in player.Villagers)
+            {
+                Villager villager = record != null ? record.Villager : null;
+                if (villager != null && villager.gameObject.activeInHierarchy)
+                {
+                    occupiedActorCells.Add(
+                        WorldPositionToGridCell(villager.transform.position, settings.gridCellSize));
+                }
+            }
+        }
+
+        MonsterManager monsterManager = MonsterManager.Instance;
+        if (monsterManager != null)
+        {
+            foreach (Monster monster in monsterManager.Monsters)
+            {
+                if (monster != null && monster.gameObject.activeInHierarchy)
+                {
+                    occupiedActorCells.Add(
+                        WorldPositionToGridCell(monster.transform.position, settings.gridCellSize));
+                }
+            }
+        }
+
+        return occupiedActorCells;
     }
 
     public bool TryFindPath(
@@ -2555,34 +3806,43 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
-        List<Vector2Int> openCells = new List<Vector2Int> { startCell };
+        if (!IsCellBlocked(startCell) && TryBuildPathComponentCache())
+        {
+            int startComponent = GetPathComponentId(startCell);
+            int goalComponent = GetPathComponentId(goalCell);
+            if (startComponent == 0
+                || goalComponent == 0
+                || startComponent != goalComponent)
+            {
+                return false;
+            }
+        }
+
+        PathfindingMinHeap openCells = new PathfindingMinHeap();
+        openCells.Enqueue(new PathfindingNode
+        {
+            cell = startCell,
+            movementCost = 0f,
+            estimatedTotalCost = GetHeuristicCost(startCell, goalCell, prioritizeRoads)
+        });
         HashSet<Vector2Int> closedCells = new HashSet<Vector2Int>();
         Dictionary<Vector2Int, Vector2Int> previousCells = new Dictionary<Vector2Int, Vector2Int>();
         Dictionary<Vector2Int, float> movementCosts = new Dictionary<Vector2Int, float>
         {
             { startCell, 0 }
         };
-        Vector2Int[] directions =
-        {
-            Vector2Int.left,
-            Vector2Int.right,
-            Vector2Int.down,
-            Vector2Int.up,
-            new Vector2Int(-1, -1),
-            new Vector2Int(-1, 1),
-            new Vector2Int(1, -1),
-            new Vector2Int(1, 1)
-        };
 
         while (openCells.Count > 0)
         {
-            int bestIndex = FindLowestCostCellIndex(
-                openCells,
-                movementCosts,
-                goalCell,
-                prioritizeRoads);
-            Vector2Int currentCell = openCells[bestIndex];
-            openCells.RemoveAt(bestIndex);
+            PathfindingNode currentNode = openCells.Dequeue();
+            Vector2Int currentCell = currentNode.cell;
+            if (closedCells.Contains(currentCell)
+                || !movementCosts.TryGetValue(currentCell, out float currentMovementCost)
+                || currentNode.movementCost > currentMovementCost)
+            {
+                continue;
+            }
+
             if (currentCell == goalCell)
             {
                 path = ReconstructCellPath(previousCells, startCell, goalCell);
@@ -2590,7 +3850,7 @@ public class MapManager : MonoBehaviour
             }
 
             closedCells.Add(currentCell);
-            foreach (Vector2Int direction in directions)
+            foreach (Vector2Int direction in PathfindingDirections)
             {
                 Vector2Int neighbor = currentCell + direction;
                 bool isDiagonal = direction.x != 0 && direction.y != 0;
@@ -2609,7 +3869,7 @@ public class MapManager : MonoBehaviour
                     continue;
                 }
 
-                float candidateCost = movementCosts[currentCell]
+                float candidateCost = currentMovementCost
                     + GetCellTraversalCost(neighbor, prioritizeRoads, isDiagonal);
                 if (movementCosts.TryGetValue(neighbor, out float knownCost)
                     && candidateCost >= knownCost)
@@ -2619,38 +3879,132 @@ public class MapManager : MonoBehaviour
 
                 previousCells[neighbor] = currentCell;
                 movementCosts[neighbor] = candidateCost;
-                if (!openCells.Contains(neighbor))
+                openCells.Enqueue(new PathfindingNode
                 {
-                    openCells.Add(neighbor);
-                }
+                    cell = neighbor,
+                    movementCost = candidateCost,
+                    estimatedTotalCost = candidateCost
+                        + GetHeuristicCost(neighbor, goalCell, prioritizeRoads)
+                });
             }
         }
 
         return false;
     }
 
-    private int FindLowestCostCellIndex(
-        List<Vector2Int> openCells,
-        Dictionary<Vector2Int, float> movementCosts,
-        Vector2Int goalCell,
-        bool prioritizeRoads)
+    private bool TryBuildPathComponentCache()
     {
-        int bestIndex = 0;
-        float bestTotalCost = movementCosts[openCells[0]]
-            + GetHeuristicCost(openCells[0], goalCell, prioritizeRoads);
-        for (int index = 1; index < openCells.Count; index++)
+        if (pathComponentIds != null && pathComponentRevision == PathfindingRevision)
         {
-            Vector2Int cell = openCells[index];
-            float totalCost = movementCosts[cell]
-                + GetHeuristicCost(cell, goalCell, prioritizeRoads);
-            if (totalCost < bestTotalCost)
+            return true;
+        }
+
+        if (settings == null || settings.gridCellSize <= 0f)
+        {
+            return false;
+        }
+
+        Vector2 mapMinimum = (Vector2)transform.position - mapSize * 0.5f;
+        Vector2 mapMaximum = (Vector2)transform.position + mapSize * 0.5f;
+        int minimumCellX = Mathf.CeilToInt(mapMinimum.x / settings.gridCellSize);
+        int minimumCellY = Mathf.CeilToInt(mapMinimum.y / settings.gridCellSize);
+        int maximumCellX = Mathf.FloorToInt(mapMaximum.x / settings.gridCellSize) - 1;
+        int maximumCellY = Mathf.FloorToInt(mapMaximum.y / settings.gridCellSize) - 1;
+        int width = maximumCellX - minimumCellX + 1;
+        int height = maximumCellY - minimumCellY + 1;
+        long cellCount = (long)width * height;
+        if (width <= 0 || height <= 0 || cellCount <= 0 || cellCount > int.MaxValue)
+        {
+            return false;
+        }
+
+        int[] componentIds = new int[(int)cellCount];
+        int[] queue = new int[(int)cellCount];
+        int componentId = 0;
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
             {
-                bestIndex = index;
-                bestTotalCost = totalCost;
+                int startIndex = y * width + x;
+                Vector2Int startCell = new Vector2Int(
+                    minimumCellX + x,
+                    minimumCellY + y);
+                if (componentIds[startIndex] != 0 || IsCellBlocked(startCell))
+                {
+                    continue;
+                }
+
+                componentId++;
+                componentIds[startIndex] = componentId;
+                int queueHead = 0;
+                int queueTail = 0;
+                queue[queueTail++] = startIndex;
+                while (queueHead < queueTail)
+                {
+                    int currentIndex = queue[queueHead++];
+                    int currentX = currentIndex % width;
+                    int currentY = currentIndex / width;
+                    Vector2Int currentCell = new Vector2Int(
+                        minimumCellX + currentX,
+                        minimumCellY + currentY);
+                    foreach (Vector2Int direction in PathfindingDirections)
+                    {
+                        int neighborX = currentX + direction.x;
+                        int neighborY = currentY + direction.y;
+                        if (neighborX < 0 || neighborX >= width
+                            || neighborY < 0 || neighborY >= height)
+                        {
+                            continue;
+                        }
+
+                        int neighborIndex = neighborY * width + neighborX;
+                        if (componentIds[neighborIndex] != 0)
+                        {
+                            continue;
+                        }
+
+                        Vector2Int neighborCell = new Vector2Int(
+                            minimumCellX + neighborX,
+                            minimumCellY + neighborY);
+                        if (IsCellBlocked(neighborCell))
+                        {
+                            continue;
+                        }
+
+                        bool isDiagonal = direction.x != 0 && direction.y != 0;
+                        if (isDiagonal
+                            && (IsCellBlocked(currentCell + new Vector2Int(direction.x, 0))
+                                || IsCellBlocked(currentCell + new Vector2Int(0, direction.y))))
+                        {
+                            continue;
+                        }
+
+                        componentIds[neighborIndex] = componentId;
+                        queue[queueTail++] = neighborIndex;
+                    }
+                }
             }
         }
 
-        return bestIndex;
+        pathComponentIds = componentIds;
+        pathComponentRevision = PathfindingRevision;
+        pathComponentMinimumCellX = minimumCellX;
+        pathComponentMinimumCellY = minimumCellY;
+        pathComponentWidth = width;
+        pathComponentHeight = height;
+        return true;
+    }
+
+    private int GetPathComponentId(Vector2Int cell)
+    {
+        int x = cell.x - pathComponentMinimumCellX;
+        int y = cell.y - pathComponentMinimumCellY;
+        if (x < 0 || x >= pathComponentWidth || y < 0 || y >= pathComponentHeight)
+        {
+            return 0;
+        }
+
+        return pathComponentIds[y * pathComponentWidth + x];
     }
 
     private float GetPathCost(IReadOnlyList<Vector2Int> path, bool prioritizeRoads)
@@ -3032,6 +4386,14 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
+        foreach (Vector2Int cell in occupiedCells)
+        {
+            if (waterCells.Contains(cell))
+            {
+                return false;
+            }
+        }
+
         resourceObject.SetGridCells(anchor, occupiedCells);
         registeredResourceObjects.Add(resourceObject);
         foreach (Vector2Int cell in occupiedCells)
@@ -3183,6 +4545,14 @@ public class MapManager : MonoBehaviour
                 anchor))
         {
             return false;
+        }
+
+        foreach (Vector2Int cell in occupiedCells)
+        {
+            if (waterCells.Contains(cell))
+            {
+                return false;
+            }
         }
 
         environmentObject.SetGridCells(anchor, occupiedCells);
@@ -4482,6 +5852,7 @@ public class MapManager : MonoBehaviour
                     || cellMaximum.x > mapMaximum.x
                     || cellMaximum.y > mapMaximum.y
                     || roadCells.Contains(cell)
+                    || waterCells.Contains(cell)
                     || claimedHouseCells.Contains(cell)
                     || communityStorageCells.Contains(cell)
                     || IsEnvironmentCellOccupied(cell)
@@ -4878,6 +6249,8 @@ public class MapManager : MonoBehaviour
         roadKeyPoints.Clear();
         roads.Clear();
         roadCells.Clear();
+        waterCells.Clear();
+        waterTileObjects.Clear();
         resourceObjectsByCell.Clear();
         registeredResourceObjects.Clear();
         environmentObjectsByCell.Clear();
@@ -4946,6 +6319,10 @@ public class MapManager : MonoBehaviour
 
         loggedMissingCommunityStorageIconManager = false;
         mapCamera = UnityEngine.Camera.main;
+        if (!InitializeWaterCells())
+        {
+            enabled = false;
+        }
     }
 
     private void Update()
@@ -5092,6 +6469,7 @@ public class MapManager : MonoBehaviour
 
         float minimumDistanceSquared = spawnSettings.minimumSpacing * spawnSettings.minimumSpacing;
         HashSet<Vector2Int> occupiedCells = new HashSet<Vector2Int>(resourceObjectsByCell.Keys);
+        occupiedCells.UnionWith(waterCells);
         List<Vector3> existingResourcePositions = new List<Vector3>();
         foreach (ResourceObject existingResource in registeredResourceObjects)
         {
@@ -6034,6 +7412,7 @@ public class MapManager : MonoBehaviour
         bool includeActors = true)
     {
         if (!IsCellInsideMap(cell)
+            || waterCells.Contains(cell)
             || resourceObjectsByCell.ContainsKey(cell)
             || environmentObjectsByCell.ContainsKey(cell)
             || roadCells.Contains(cell)
@@ -6704,6 +8083,12 @@ public class MapManager : MonoBehaviour
                 false);
             foreach (Vector2Int cell in cells)
             {
+                if (waterCells.Contains(cell))
+                {
+                    failureReason = "The road intersects an occupied water cell.";
+                    return false;
+                }
+
                 if (communityStorageCells.Contains(cell))
                 {
                     failureReason = "The road intersects community storage.";
@@ -7141,6 +8526,12 @@ public class MapManager : MonoBehaviour
         {
             StopWorldInteraction();
             instance = null;
+        }
+
+        if (waterEffectMaterial != null)
+        {
+            Destroy(waterEffectMaterial);
+            waterEffectMaterial = null;
         }
     }
 }

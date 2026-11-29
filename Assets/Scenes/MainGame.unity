@@ -4160,9 +4160,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b8516d74069f4841a24c055109e27360, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MapManager
-  mapSize: {x: 1000, y: 1000}
   resourceObjectPrefab: {fileID: 4558023136005666554, guid: 15306f1b1f3ffef4c907a1291a9010f9, type: 3}
   environmentObjectPrefab: {fileID: 7120000000000000000, guid: b476fad5152f4ce1aa9b9e8dd289f3af, type: 3}
+  waterTilePrefab: {fileID: 100000, guid: d6f60767543742e8b106fd654bcacf19, type: 3}
   productionProgressBarPrefab: {fileID: 1000000000000001, guid: 6d58270353284a35a088cfc52d49bab1, type: 3}
 --- !u!1 &1900000101
 GameObject:

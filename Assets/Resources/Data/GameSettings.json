@@ -15,7 +15,24 @@
         "damagePopupColor": { "r": 1, "g": 0, "b": 0, "a": 1 }
     },
     "mapSettings": {
+        "mapSize": { "x": 1000, "y": 1000 },
         "gridCellSize": 2,
+        "waterGenerationSettings": {
+            "edgeWaterWidthCells": 6,
+            "edgeCoveragePercentPerEdge": 55,
+            "riverCount": 2,
+            "minimumRiverWidthCells": 3,
+            "maximumRiverWidthCells": 5,
+            "riverMeanderAmplitudeCells": 16,
+            "riverControlPointCount": 5,
+            "randomSeed": 0
+        },
+        "waterVisualSettings": {
+            "patternWorldWidth": 32,
+            "verticalScrollSpeed": 0.2,
+            "mainLayerOpacity": 1,
+            "spumeLayerOpacity": 1
+        },
         "roadMovementSpeedMultiplier": 1.2,
         "roadMovementBonusRange": 1,
         "keyPointSelectionRadius": 9,
@@ -130,6 +147,7 @@
         "foodResourceSearchRetrySeconds": 1,
         "housingSearchAttemptsBeforePause": 3,
         "housingSearchRetrySeconds": 3,
+        "pathFailureStuckDurationSeconds": 5,
         "gatheringDistance": 1.2,
         "gatheringPauseDurationSeconds": 1.65,
         "handMotionDurationSeconds": 0.35,

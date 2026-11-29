@@ -2885,6 +2885,8 @@ public class GameData
             if (jsonSettings == null
                 || jsonSettings.uiSettings == null
                 || jsonSettings.mapSettings == null
+                || jsonSettings.mapSettings.waterGenerationSettings == null
+                || jsonSettings.mapSettings.waterVisualSettings == null
                 || jsonSettings.playerSettings == null
                 || jsonSettings.houseSettings == null
                 || jsonSettings.communityStorageSettings == null
@@ -2893,7 +2895,12 @@ public class GameData
                 || jsonSettings.resourceSettings == null
                 || jsonSettings.combatSettings == null)
             {
-                Debug.LogError("Settings at Resources/" + GameSettingsResourcePath + ".json must include uiSettings, mapSettings, playerSettings, houseSettings, communityStorageSettings, droppedLootSettings, villagerSettings, resourceSettings, and combatSettings.");
+                Debug.LogError(
+                    "Settings at Resources/" + GameSettingsResourcePath
+                    + ".json must include uiSettings, mapSettings with waterGenerationSettings "
+                    + "and waterVisualSettings, playerSettings, houseSettings, "
+                    + "communityStorageSettings, droppedLootSettings, villagerSettings, "
+                    + "resourceSettings, and combatSettings.");
                 return new GameSettingsCollection();
             }
 
@@ -3063,7 +3070,35 @@ public class GameData
                 return new GameSettingsCollection();
             }
 
-            if (settings.mapSettings.roadMovementSpeedMultiplier < 1f
+            WaterGenerationSettings waterSettings =
+                settings.mapSettings.waterGenerationSettings;
+            WaterVisualSettings waterVisualSettings =
+                settings.mapSettings.waterVisualSettings;
+            if (!IsFinitePositive(settings.mapSettings.mapSize.x)
+                || !IsFinitePositive(settings.mapSettings.mapSize.y)
+                || !IsFinitePositive(settings.mapSettings.gridCellSize)
+                || waterSettings == null
+                || waterSettings.edgeWaterWidthCells <= 0
+                || waterSettings.edgeWaterWidthCells > 512
+                || waterSettings.edgeCoveragePercentPerEdge < 0
+                || waterSettings.edgeCoveragePercentPerEdge > 100
+                || waterSettings.riverCount < 0
+                || waterSettings.riverCount > 50
+                || waterSettings.minimumRiverWidthCells <= 0
+                || waterSettings.maximumRiverWidthCells > 128
+                || waterSettings.maximumRiverWidthCells < waterSettings.minimumRiverWidthCells
+                || waterSettings.riverMeanderAmplitudeCells < 0
+                || waterSettings.riverMeanderAmplitudeCells > 512
+                || waterSettings.riverControlPointCount < 1
+                || waterSettings.riverControlPointCount > 32
+                || waterVisualSettings == null
+                || !IsFinitePositive(waterVisualSettings.patternWorldWidth)
+                || !IsFiniteNonNegative(waterVisualSettings.verticalScrollSpeed)
+                || !IsFiniteNonNegative(waterVisualSettings.mainLayerOpacity)
+                || waterVisualSettings.mainLayerOpacity > 1f
+                || !IsFiniteNonNegative(waterVisualSettings.spumeLayerOpacity)
+                || waterVisualSettings.spumeLayerOpacity > 1f
+                || settings.mapSettings.roadMovementSpeedMultiplier < 1f
                 || settings.mapSettings.roadTileSpacing <= 0f
                 || !IsFiniteNonNegative(settings.mapSettings.roadMovementBonusRange)
                 || settings.mapSettings.manaCostPerKeyPoint < 0
@@ -3071,7 +3106,9 @@ public class GameData
             {
                 Debug.LogError(
                     "Settings at Resources/" + GameSettingsResourcePath
-                    + ".json must define a roadMovementSpeedMultiplier of at least 1, a positive roadTileSpacing, "
+                    + ".json must define a positive mapSize, gridCellSize, and water pattern width; "
+                    + "non-negative water animation speed and water layer opacity values from 0 to 1; valid water-generation "
+                    + "settings, a roadMovementSpeedMultiplier of at least 1, a positive roadTileSpacing, "
                     + "a finite non-negative roadMovementBonusRange, a non-negative manaCostPerKeyPoint, "
                     + "and a positive stuckMovementTimeoutSeconds.");
                 return new GameSettingsCollection();
@@ -3200,6 +3237,7 @@ public class GameData
                 || villagerSettings.foodResourceSearchRetrySeconds <= 0f
                 || villagerSettings.housingSearchAttemptsBeforePause <= 0
                 || villagerSettings.housingSearchRetrySeconds <= 0f
+                || !IsFinitePositive(villagerSettings.pathFailureStuckDurationSeconds)
                 || !IsFiniteNonNegative(
                     villagerSettings.productiveOperationPriorityWhileMissingRequiredItem)
                 || villagerSettings.requiredItemWaitInterruptibility == null
@@ -3222,6 +3260,7 @@ public class GameData
             {
                 Debug.LogError(
                     "Villager settings contain an invalid combat help-call range, movement, fatigue, housing-search, "
+                    + "path-failure stuck duration, "
                     + "required-item wait priority/interruptibility, gender-specific gathering, or resource-holding values.");
                 return new GameSettingsCollection();
             }

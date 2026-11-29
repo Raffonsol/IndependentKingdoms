@@ -183,7 +183,7 @@ public class MonsterManager : MonoBehaviour
 
         for (int attempt = 0; attempt < spawnSettings.spawnPositionAttemptsPerInterval; attempt++)
         {
-            if (!mapManager.TryGetRandomMapCellPosition(out Vector3 candidate))
+            if (!mapManager.TryGetRandomAvailableMapCellPosition(out Vector3 candidate))
             {
                 continue;
             }
