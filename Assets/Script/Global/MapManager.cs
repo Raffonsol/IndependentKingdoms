@@ -7608,7 +7608,7 @@ public class MapManager : MonoBehaviour
         return minimum + (float)random.NextDouble() * (maximum - minimum);
     }
 
-    public void ToggleRoadBuilding()
+    public void ToggleRoadBuilding(string skillId)
     {
         if (isRoadBuilding)
         {
@@ -7616,10 +7616,10 @@ public class MapManager : MonoBehaviour
             return;
         }
 
-        StartRoadBuilding();
+        StartRoadBuilding(skillId);
     }
 
-    private void StartRoadBuilding()
+    private void StartRoadBuilding(string skillId)
     {
         GameOverlord gameOverlord = GameOverlord.Instance;
         UIManager uiManager = UIManager.Instance;
@@ -7666,13 +7666,17 @@ public class MapManager : MonoBehaviour
             StopVillagerSummoning();
         }
 
+        if (!uiManager.SetSkillCursor(skillId))
+        {
+            return;
+        }
+
         isRoadBuilding = true;
         hasRoadStartPoint = false;
         isTrackingClick = false;
-        uiManager.SetRoadBuildingCursor(true);
     }
 
-    public void ToggleVillagerSummoning()
+    public void ToggleVillagerSummoning(string skillId)
     {
         if (isVillagerSummoning)
         {
@@ -7680,10 +7684,10 @@ public class MapManager : MonoBehaviour
             return;
         }
 
-        StartVillagerSummoning();
+        StartVillagerSummoning(skillId);
     }
 
-    private void StartVillagerSummoning()
+    private void StartVillagerSummoning(string skillId)
     {
         UIManager uiManager = UIManager.Instance;
         if (uiManager == null)
@@ -7729,9 +7733,13 @@ public class MapManager : MonoBehaviour
             StopRoadBuilding();
         }
 
+        if (!uiManager.SetSkillCursor(skillId))
+        {
+            return;
+        }
+
         isVillagerSummoning = true;
         isTrackingClick = false;
-        uiManager.SetVillagerSummoningCursor(true);
     }
 
     private void HandleVillagerSummoningClick(Vector3 position)
@@ -8491,7 +8499,7 @@ public class MapManager : MonoBehaviour
 
         if (UIManager.Instance != null)
         {
-            UIManager.Instance.SetRoadBuildingCursor(false);
+            UIManager.Instance.SetDefaultCursor();
         }
     }
 
@@ -8501,7 +8509,7 @@ public class MapManager : MonoBehaviour
         isTrackingClick = false;
         if (UIManager.Instance != null)
         {
-            UIManager.Instance.SetVillagerSummoningCursor(false);
+            UIManager.Instance.SetDefaultCursor();
         }
     }
 

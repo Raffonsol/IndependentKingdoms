@@ -5,11 +5,9 @@ using UnityEngine.UI;
 
 public class VillagerJobAssignmentPanel : MonoBehaviour
 {
-    private const float FirstJobRowY = 194f;
-    private const float JobRowSpacing = 36f;
-
     private Villager villager;
-    private TMP_Text titleText;
+    [SerializeField] private Text titleText;
+    [SerializeField] private RectTransform jobOptionsContainer;
     private bool initialized;
 
     private void Awake()
@@ -33,7 +31,11 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
             return;
         }
 
-        Initialize();
+        if (!Initialize())
+        {
+            return;
+        }
+
         villager = selectedVillager;
         Person person = villager.Person;
         string fullName = person != null
@@ -44,68 +46,49 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
             : "Assign Job: " + fullName;
     }
 
-    private void Initialize()
+    private bool Initialize()
     {
         if (initialized)
         {
-            return;
+            return true;
+        }
+
+        if (titleText == null || jobOptionsContainer == null)
+        {
+            Debug.LogError(
+                "The job assignment panel requires scene-authored title and job-options references.",
+                this);
+            return false;
         }
 
         initialized = true;
-        titleText = CreateText(
-            "Title",
-            transform,
-            new Vector2(0f, 220f),
-            new Vector2(340f, 38f),
-            24f,
-            TextAlignmentOptions.Center);
-        titleText.text = "Assign Job";
 
         Array jobTypes = Enum.GetValues(typeof(JobType));
         GameData gameData = GameData.Instance;
         int rowIndex = 0;
         foreach (JobType jobType in jobTypes)
         {
-            float rowY = FirstJobRowY - rowIndex * JobRowSpacing;
             bool hasDefinition = gameData.CanAssignJob(jobType, out JobDefinition definition);
             bool isSupportedWorkType = hasDefinition
                 && (definition.workType == JobWorkType.FieldGathering
                     || definition.workType == JobWorkType.Production);
             bool isAssignable = jobType == JobType.None || isSupportedWorkType;
             Button jobButton = CreateButton(
-                transform,
+                jobOptionsContainer,
                 jobType.ToString(),
-                new Vector2(0f, rowY),
-                new Vector2(300f, 30f),
-                isAssignable);
+                isAssignable,
+                rowIndex++);
 
-            TMP_Text label = jobButton.GetComponentInChildren<TMP_Text>();
+            TMPro.TMP_Text label = jobButton.GetComponentInChildren<TMPro.TMP_Text>();
             label.text = jobType == JobType.None
                 ? "No Job"
                 : (isAssignable ? jobType.ToString() : jobType + " (Coming Soon)");
 
             JobType selectedJob = jobType;
             jobButton.onClick.AddListener(() => SelectJob(selectedJob));
-            rowIndex++;
         }
 
-        Button closeButton = CreateButton(
-            transform,
-            "Close",
-            new Vector2(0f, -235f),
-            new Vector2(140f, 34f),
-            true);
-        if (UIManager.Instance == null
-            || !UIManager.Instance.TryGetPanelIndex(gameObject, out int panelIndex))
-        {
-            Debug.LogError(
-                "The villager job assignment panel must be registered in UIManager before its close button is created.",
-                this);
-            return;
-        }
-
-        UIButton uiButton = closeButton.gameObject.AddComponent<UIButton>();
-        uiButton.ConfigurePanelToggle(panelIndex);
+        return true;
     }
 
     private void SelectJob(JobType jobType)
@@ -129,9 +112,8 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
     private static Button CreateButton(
         Transform parent,
         string objectName,
-        Vector2 position,
-        Vector2 size,
-        bool interactable)
+        bool interactable,
+        int rowIndex)
     {
         GameObject buttonObject = new GameObject(
             objectName + "Button",
@@ -141,10 +123,11 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
             typeof(Button));
         RectTransform buttonTransform = buttonObject.GetComponent<RectTransform>();
         buttonTransform.SetParent(parent, false);
-        buttonTransform.anchorMin = new Vector2(0.5f, 0.5f);
-        buttonTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        buttonTransform.anchoredPosition = position;
-        buttonTransform.sizeDelta = size;
+        buttonTransform.anchorMin = new Vector2(0f, 1f);
+        buttonTransform.anchorMax = new Vector2(1f, 1f);
+        buttonTransform.pivot = new Vector2(0.5f, 1f);
+        buttonTransform.anchoredPosition = new Vector2(0f, -rowIndex * 36f);
+        buttonTransform.sizeDelta = new Vector2(0f, 30f);
 
         Image image = buttonObject.GetComponent<Image>();
         image.color = interactable
@@ -154,13 +137,22 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
         button.targetGraphic = image;
         button.interactable = interactable;
 
-        TMP_Text label = CreateText(
+        TMPro.TMP_Text label = CreateText(
             "Label",
             buttonTransform,
             Vector2.zero,
-            size,
+            new Vector2(0f, 30f),
             16f,
             TextAlignmentOptions.Center);
+        RectTransform labelTransform = label.transform as RectTransform;
+        if (labelTransform != null)
+        {
+            labelTransform.anchorMin = Vector2.zero;
+            labelTransform.anchorMax = Vector2.one;
+            labelTransform.offsetMin = Vector2.zero;
+            labelTransform.offsetMax = Vector2.zero;
+        }
+
         label.text = objectName;
         label.color = interactable
             ? Color.white
@@ -168,7 +160,7 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
         return button;
     }
 
-    private static TMP_Text CreateText(
+    private static TMPro.TMP_Text CreateText(
         string objectName,
         Transform parent,
         Vector2 position,
@@ -188,7 +180,7 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
         textTransform.anchoredPosition = position;
         textTransform.sizeDelta = size;
 
-        TextMeshProUGUI text = textObject.GetComponent<TextMeshProUGUI>();
+        TMPro.TextMeshProUGUI text = textObject.GetComponent<TMPro.TextMeshProUGUI>();
         text.font = TMP_Settings.defaultFontAsset;
         text.fontSize = fontSize;
         text.alignment = alignment;

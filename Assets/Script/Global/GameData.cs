@@ -525,6 +525,8 @@ public class GameData
                     || string.IsNullOrWhiteSpace(skill.id)
                     || string.IsNullOrWhiteSpace(skill.name)
                     || string.IsNullOrWhiteSpace(skill.description)
+                    || string.IsNullOrWhiteSpace(skill.actionId)
+                    || skill.iconIndex < 0
                     || !skillIds.Add(skill.id.Trim()))
                 {
                     Debug.LogError(
@@ -536,6 +538,7 @@ public class GameData
                 skill.id = skill.id.Trim();
                 skill.name = skill.name.Trim();
                 skill.description = skill.description.Trim();
+                skill.actionId = skill.actionId.Trim();
                 definitions[index] = skill;
             }
 
@@ -3063,17 +3066,14 @@ public class GameData
                 || !IsFinite(settings.uiSettings.damagePopupColor.g)
                 || !IsFinite(settings.uiSettings.damagePopupColor.b)
                 || !IsFinite(settings.uiSettings.damagePopupColor.a)
-                || !IsFiniteNonNegative(settings.uiSettings.summonVillagerCursorHotspot.x)
-                || !IsFiniteNonNegative(settings.uiSettings.summonVillagerCursorHotspot.y)
                 || !IsFinitePositive(settings.uiSettings.uiIconScaleOnWorld))
             {
                 Debug.LogError(
                     "Settings at Resources/" + GameSettingsResourcePath
                     + ".json must define a positive villagerIndicatorSize and uiIconScaleOnWorld, "
                     + "positive damage-popup timing, rise speed, and font size, finite damage-popup "
-                    + "color and offset, a non-negative villagerIndicatorEdgeInset, and a finite "
-                    + "non-negative summonVillagerCursorHotspot plus a positive messageHistoryLimit "
-                    + "and messageVisibleCount no greater than the history limit.");
+                    + "color and offset, a non-negative villagerIndicatorEdgeInset, and positive "
+                    + "messageHistoryLimit and messageVisibleCount no greater than the history limit.");
                 return new GameSettingsCollection();
             }
 

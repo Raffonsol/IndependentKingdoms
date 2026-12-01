@@ -13,13 +13,15 @@ public class VillagerInfoPanel : MonoBehaviour
         new Dictionary<JobType, List<Villager>>();
     private readonly List<GameObject> jobSections = new List<GameObject>();
 
-    [SerializeField] private Sprite closeIcon;
-    private TMP_Text summaryText;
-    private RectTransform jobList;
+    [SerializeField] private Text titleText;
+    [SerializeField] private Text summaryText;
+    [SerializeField] private RectTransform jobListViewport;
+    [SerializeField] private RectTransform jobList;
     private float nextRefreshTime;
     private string lastSummary;
     private string lastJobList;
     private bool initialized;
+    private bool loggedMissingSceneContent;
 
     private void OnEnable()
     {
@@ -39,7 +41,10 @@ public class VillagerInfoPanel : MonoBehaviour
 
     public void Refresh()
     {
-        Initialize();
+        if (!Initialize())
+        {
+            return;
+        }
 
         Player player = Player.Instance;
         MapManager mapManager = MapManager.Instance;
@@ -117,129 +122,67 @@ public class VillagerInfoPanel : MonoBehaviour
         }
     }
 
-    private void Initialize()
+    private bool Initialize()
     {
         if (initialized)
         {
-            return;
+            return true;
+        }
+
+        if (titleText == null
+            || summaryText == null
+            || jobListViewport == null
+            || jobList == null
+            || jobList.parent != jobListViewport)
+        {
+            if (!loggedMissingSceneContent)
+            {
+                Debug.LogError(
+                    "The villager information panel requires scene-authored title, summary, scroll view, and content references.",
+                    this);
+                loggedMissingSceneContent = true;
+            }
+
+            return false;
+        }
+
+        RectTransform scrollView = jobListViewport.parent as RectTransform;
+        if (scrollView == null)
+        {
+            if (!loggedMissingSceneContent)
+            {
+                Debug.LogError(
+                    "The villager list viewport must be inside a scene-authored scroll view.",
+                    this);
+                loggedMissingSceneContent = true;
+            }
+
+            return false;
+        }
+
+        ScrollRect scrollRect = scrollView.GetComponent<ScrollRect>();
+        if (scrollRect == null
+            || scrollRect.viewport != jobListViewport
+            || scrollRect.content != jobList
+            || scrollRect.horizontal
+            || !scrollRect.vertical
+            || jobListViewport.GetComponent<RectMask2D>() == null
+            || jobList.GetComponent<VerticalLayoutGroup>() == null
+            || jobList.GetComponent<ContentSizeFitter>() == null)
+        {
+            if (!loggedMissingSceneContent)
+            {
+                Debug.LogError(
+                    "The villager list scroll view requires scene-authored ScrollRect, RectMask2D, layout, and content-size components.",
+                    this);
+                loggedMissingSceneContent = true;
+            }
+
+            return false;
         }
 
         initialized = true;
-        CreateText(
-            "Title",
-            transform,
-            "Villager Information",
-            new Vector2(0f, 264f),
-            new Vector2(500f, 36f),
-            24f,
-            TextAlignmentOptions.Center);
-        summaryText = CreateText(
-            "Summary",
-            transform,
-            string.Empty,
-            new Vector2(0f, 207f),
-            new Vector2(480f, 76f),
-            17f,
-            TextAlignmentOptions.TopLeft);
-        CreateJobList();
-        CreateCloseButton();
-    }
-
-    private void CreateJobList()
-    {
-        GameObject scrollObject = new GameObject(
-            "VillagerListScrollView",
-            typeof(RectTransform),
-            typeof(ScrollRect));
-        RectTransform scrollRect = scrollObject.GetComponent<RectTransform>();
-        scrollRect.SetParent(transform, false);
-        scrollRect.anchorMin = new Vector2(0.5f, 0.5f);
-        scrollRect.anchorMax = new Vector2(0.5f, 0.5f);
-        scrollRect.anchoredPosition = new Vector2(0f, -20f);
-        scrollRect.sizeDelta = new Vector2(480f, 360f);
-
-        GameObject viewportObject = new GameObject(
-            "Viewport",
-            typeof(RectTransform),
-            typeof(CanvasRenderer),
-            typeof(Image),
-            typeof(RectMask2D));
-        RectTransform viewport = viewportObject.GetComponent<RectTransform>();
-        viewport.SetParent(scrollRect, false);
-        viewport.anchorMin = Vector2.zero;
-        viewport.anchorMax = Vector2.one;
-        viewport.offsetMin = Vector2.zero;
-        viewport.offsetMax = Vector2.zero;
-        viewportObject.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0f);
-
-        GameObject contentObject = new GameObject("Content", typeof(RectTransform));
-        jobList = contentObject.GetComponent<RectTransform>();
-        jobList.SetParent(viewport, false);
-        jobList.anchorMin = new Vector2(0f, 1f);
-        jobList.anchorMax = new Vector2(1f, 1f);
-        jobList.pivot = new Vector2(0.5f, 1f);
-        jobList.anchoredPosition = Vector2.zero;
-        jobList.sizeDelta = Vector2.zero;
-
-        VerticalLayoutGroup layout = contentObject.AddComponent<VerticalLayoutGroup>();
-        layout.childAlignment = TextAnchor.UpperLeft;
-        layout.spacing = 4f;
-        layout.padding = new RectOffset(4, 4, 2, 2);
-        layout.childControlWidth = true;
-        layout.childControlHeight = true;
-        layout.childForceExpandWidth = true;
-        layout.childForceExpandHeight = false;
-
-        ContentSizeFitter sizeFitter = contentObject.AddComponent<ContentSizeFitter>();
-        sizeFitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-        sizeFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-        ScrollRect scroll = scrollObject.GetComponent<ScrollRect>();
-        scroll.content = jobList;
-        scroll.viewport = viewport;
-        scroll.horizontal = false;
-        scroll.vertical = true;
-        scroll.movementType = ScrollRect.MovementType.Clamped;
-        scroll.scrollSensitivity = 24f;
-    }
-
-    private void CreateCloseButton()
-    {
-        GameObject buttonObject = new GameObject(
-            "CloseButton",
-            typeof(RectTransform),
-            typeof(CanvasRenderer),
-            typeof(Image),
-            typeof(Button));
-        RectTransform buttonTransform = buttonObject.GetComponent<RectTransform>();
-        buttonTransform.SetParent(transform, false);
-        buttonTransform.anchorMin = Vector2.one;
-        buttonTransform.anchorMax = Vector2.one;
-        buttonTransform.pivot = Vector2.one;
-        buttonTransform.anchoredPosition = new Vector2(-14f, -14f);
-        buttonTransform.sizeDelta = new Vector2(24f, 24f);
-
-        Image image = buttonObject.GetComponent<Image>();
-        if (closeIcon == null)
-        {
-            Debug.LogError("Villager information panel requires a close icon.", this);
-        }
-
-        image.sprite = closeIcon;
-        image.preserveAspect = true;
-        Button button = buttonObject.GetComponent<Button>();
-        button.targetGraphic = image;
-        if (UIManager.Instance == null
-            || !UIManager.Instance.TryGetPanelIndex(gameObject, out int panelIndex))
-        {
-            Debug.LogError(
-                "The villager information panel must be registered in UIManager before its close button is created.",
-                this);
-            return;
-        }
-
-        UIButton uiButton = buttonObject.AddComponent<UIButton>();
-        uiButton.ConfigurePanelToggle(panelIndex);
+        return true;
     }
 
     private void AppendJobSnapshot(StringBuilder snapshot, JobType job, string title)
@@ -443,37 +386,6 @@ public class VillagerInfoPanel : MonoBehaviour
         return gameData.CanAssignJob(job, out JobDefinition definition)
             && (definition.workType == JobWorkType.FieldGathering
                 || definition.workType == JobWorkType.Production);
-    }
-
-    private static TMP_Text CreateText(
-        string objectName,
-        Transform parent,
-        string textValue,
-        Vector2 position,
-        Vector2 size,
-        float fontSize,
-        TextAlignmentOptions alignment)
-    {
-        GameObject textObject = new GameObject(
-            objectName,
-            typeof(RectTransform),
-            typeof(CanvasRenderer),
-            typeof(TextMeshProUGUI));
-        RectTransform textTransform = textObject.GetComponent<RectTransform>();
-        textTransform.SetParent(parent, false);
-        textTransform.anchorMin = new Vector2(0.5f, 0.5f);
-        textTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        textTransform.anchoredPosition = position;
-        textTransform.sizeDelta = size;
-
-        TextMeshProUGUI text = textObject.GetComponent<TextMeshProUGUI>();
-        text.font = TMP_Settings.defaultFontAsset;
-        text.fontSize = fontSize;
-        text.alignment = alignment;
-        text.color = Color.white;
-        text.text = textValue;
-        text.raycastTarget = false;
-        return text;
     }
 
     private static string GetVillagerName(Villager villager)

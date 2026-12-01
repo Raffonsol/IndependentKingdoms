@@ -12,7 +12,8 @@ public enum UIButtonAction
     BuildRoad,
     TogglePanel,
     Pause,
-    SummonVillager
+    SummonVillager,
+    CastSkill
 }
 
 [Serializable]
@@ -27,6 +28,8 @@ public class SkillDefinition
     public string id;
     public string name;
     public string description;
+    public string actionId;
+    public int iconIndex = -1;
     public bool showManaCost;
 }
 
@@ -373,8 +376,6 @@ public class CharacterSettings
 public class UISettings
 {
     public Vector2 defaultCursorHotspot;
-    public Vector2 roadBuildCursorHotspot;
-    public Vector2 summonVillagerCursorHotspot;
     public float uiIconScaleOnWorld = 1f;
     public bool trackVillagers = true;
     public Vector2 villagerIndicatorSize = new Vector2(24f, 24f);

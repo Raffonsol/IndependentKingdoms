@@ -4,12 +4,16 @@
             "id": "build_roads",
             "name": "Build Roads",
             "description": "Build roads for villagers to follow. Mana cost increases with road length. Roads cannot pass through hills, rivers, or objects in the game.",
+            "actionId": "build_roads",
+            "iconIndex": 0,
             "showManaCost": false
         },
         {
             "id": "summon_immigrants",
             "name": "Summon Immigrants",
             "description": "Summon a new villager at the target location.",
+            "actionId": "summon_immigrants",
+            "iconIndex": 1,
             "showManaCost": true
         }
     ]

@@ -12,6 +12,11 @@ public class UIButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 
     private Button button;
 
+    public bool IsSkillButton
+    {
+        get { return !string.IsNullOrWhiteSpace(skillId); }
+    }
+
     private void Awake()
     {
         button = GetComponent<Button>();
@@ -38,6 +43,33 @@ public class UIButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 
         buttonAction = UIButtonAction.TogglePanel;
         id = panelIndex;
+    }
+
+    public bool ConfigureSkill(string configuredSkillId, Sprite icon)
+    {
+        if (string.IsNullOrWhiteSpace(configuredSkillId) || icon == null)
+        {
+            Debug.LogError("A generated skill button requires a skill ID and icon.", this);
+            return false;
+        }
+
+        if (button == null)
+        {
+            button = GetComponent<Button>();
+        }
+
+        Image image = GetComponent<Image>();
+        if (button == null || image == null)
+        {
+            Debug.LogError("A generated skill button requires Button and Image components.", this);
+            return false;
+        }
+
+        buttonAction = UIButtonAction.CastSkill;
+        skillId = configuredSkillId;
+        image.sprite = icon;
+        image.preserveAspect = true;
+        return true;
     }
 
     private void OnEnable()
@@ -85,6 +117,11 @@ public class UIButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
             Player player = Player.Instance;
             button.interactable = player != null && player.CanSummonVillager;
         }
+        else if (buttonAction == UIButtonAction.CastSkill)
+        {
+            button.interactable = UIManager.Instance != null
+                && UIManager.Instance.CanActivateSkill(skillId);
+        }
     }
 
     private void HandleClick()
@@ -101,11 +138,15 @@ public class UIButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
         }
         else if (buttonAction == UIButtonAction.BuildRoad)
         {
-            UIManager.Instance.ToggleRoadBuilding();
+            UIManager.Instance.ActivateSkill("build_roads");
         }
         else if (buttonAction == UIButtonAction.SummonVillager)
         {
-            UIManager.Instance.ToggleVillagerSummoning();
+            UIManager.Instance.ActivateSkill("summon_immigrants");
+        }
+        else if (buttonAction == UIButtonAction.CastSkill)
+        {
+            UIManager.Instance.ActivateSkill(skillId);
         }
     }
 }

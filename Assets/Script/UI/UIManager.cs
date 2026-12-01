@@ -30,9 +30,10 @@ public class UIManager : MonoBehaviour
     [SerializeField] private Sprite[] resourceIcons;
     [SerializeField] private Sprite[] itemIcons;
     [SerializeField] private Sprite populationIcon;
+    [SerializeField] private GameObject skillButtonPrefab;
+    [SerializeField] private RectTransform skillButtonContainer;
+    [SerializeField] private Sprite[] skillIcons;
     [SerializeField] private Texture2D defaultCursorImage;
-    [SerializeField] private Texture2D roadBuildCursorImage;
-    [SerializeField] private Texture2D summonVillagerCursorImage;
     [SerializeField] private GameObject roadEndpointPrefab;
     [SerializeField] private LineRenderer roadPreviewPrefab;
     [SerializeField] private Sprite villagerOffscreenIndicatorSprite;
@@ -41,6 +42,7 @@ public class UIManager : MonoBehaviour
     [SerializeField] private ResourceHoverTooltip communityStorageHoverTooltipPrefab;
     [SerializeField] private HouseHoverTooltip houseHoverTooltipPrefab;
     [SerializeField] private SkillHoverTooltip skillHoverTooltipPrefab;
+    [SerializeField] private SkillActionHandler[] skillActionHandlers;
     [SerializeField] private bool showDebugGrid;
     [SerializeField] private Color debugGridColor = new Color(0.1f, 0.85f, 1f, 0.55f);
     [SerializeField] private Color debugOccupiedCellFillColor = new Color(1f, 0.2f, 0.1f, 0.3f);
@@ -53,6 +55,8 @@ public class UIManager : MonoBehaviour
     private Canvas uiCanvas;
     private SkillHoverTooltip activeSkillHoverTooltip;
     private UIButton hoveredSkillButton;
+    private readonly Dictionary<string, SkillActionHandler> skillActionHandlersById =
+        new Dictionary<string, SkillActionHandler>(System.StringComparer.OrdinalIgnoreCase);
     private readonly List<Image> villagerOffscreenIndicators = new List<Image>();
     private readonly List<Vector2> visibleIndicatorScreenPositions = new List<Vector2>();
     private readonly List<DamagePopupState> damagePopups = new List<DamagePopupState>();
@@ -150,22 +154,24 @@ public class UIManager : MonoBehaviour
         int manaCost = 0;
         if (skill.showManaCost)
         {
-            Player player = Player.Instance;
-            manaIcon = GetResourceIcon(ResourceType.Mana);
-            if (player == null || player.SummonVillagerManaCost < 0 || manaIcon == null)
+            if (!TryGetSkillActionHandler(skill, out SkillActionHandler handler)
+                || !handler.TryGetManaCost(skill.id, out manaCost)
+                || manaCost < 0)
             {
-                if (player == null || player.SummonVillagerManaCost < 0)
-                {
-                    Debug.LogError(
-                        "The summon skill tooltip requires a valid player mana cost.",
-                        this);
-                }
-
+                Debug.LogError(
+                    "Skill '" + skill.id
+                    + "' displays a mana cost but its action handler cannot provide a valid cost.",
+                    this);
                 HideSkillTooltip(sourceButton);
                 return;
             }
 
-            manaCost = player.SummonVillagerManaCost;
+            manaIcon = GetResourceIcon(ResourceType.Mana);
+            if (manaIcon == null)
+            {
+                HideSkillTooltip(sourceButton);
+                return;
+            }
         }
 
         if (activeSkillHoverTooltip == null)
@@ -393,7 +399,8 @@ public class UIManager : MonoBehaviour
             return;
         }
 
-        SetRoadBuildingCursor(false);
+        InitializeSkillActionHandlers();
+        SetDefaultCursor();
 
         if (villagerHoverTooltipPrefab != null
             || resourceHoverTooltipPrefab != null
@@ -423,8 +430,115 @@ public class UIManager : MonoBehaviour
 
     private void Start()
     {
+        CreateSkillButtons();
         CreateInitialResourceDisplays();
         HideUnusedVillagerIndicators(0);
+    }
+
+    private void CreateSkillButtons()
+    {
+        if (skillButtonPrefab == null || skillButtonContainer == null)
+        {
+            Debug.LogError("UIManager requires a skill button prefab and scene container.", this);
+            return;
+        }
+
+        GameData gameData = GameData.Instance;
+        if (gameData.skillDefinitions == null || gameData.skillDefinitions.Length == 0)
+        {
+            Debug.LogError("No skill definitions are available to build the Skills panel.", this);
+            return;
+        }
+
+        Transform skillsPanel = skillButtonContainer.parent;
+        if (skillsPanel == null)
+        {
+            Debug.LogError("The skill button container must be parented to the Skills panel.", this);
+            return;
+        }
+
+        for (int childIndex = skillsPanel.childCount - 1; childIndex >= 0; childIndex--)
+        {
+            Transform child = skillsPanel.GetChild(childIndex);
+            if (child == skillButtonContainer)
+            {
+                continue;
+            }
+
+            UIButton legacySkillButton = child.GetComponent<UIButton>();
+            if (legacySkillButton != null && legacySkillButton.IsSkillButton)
+            {
+                child.gameObject.SetActive(false);
+                Destroy(child.gameObject);
+            }
+        }
+
+        for (int childIndex = skillButtonContainer.childCount - 1; childIndex >= 0; childIndex--)
+        {
+            Destroy(skillButtonContainer.GetChild(childIndex).gameObject);
+        }
+
+        int buttonIndex = 0;
+        foreach (SkillDefinition skill in gameData.skillDefinitions)
+        {
+            if (skill == null
+                || !TryGetSkillActionHandler(skill, out _))
+            {
+                Debug.LogError(
+                    "Cannot create a button for skill '" + (skill != null ? skill.id : "null")
+                    + "' because its action handler is not registered.",
+                    this);
+                continue;
+            }
+
+            if (skillIcons == null || skill.iconIndex < 0 || skill.iconIndex >= skillIcons.Length)
+            {
+                Debug.LogError(
+                    "Skill icon index " + skill.iconIndex + " for '" + skill.id
+                    + "' is outside the configured skill icon range.",
+                    this);
+                continue;
+            }
+
+            Sprite icon = skillIcons[skill.iconIndex];
+            if (icon == null)
+            {
+                Debug.LogError("No skill icon is assigned at index " + skill.iconIndex + ".", this);
+                continue;
+            }
+
+            GameObject buttonObject = Instantiate(skillButtonPrefab, skillButtonContainer, false);
+            if (buttonObject == null)
+            {
+                Debug.LogError("Could not instantiate the button for skill '" + skill.id + "'.", this);
+                continue;
+            }
+
+            UIButton button = buttonObject.GetComponent<UIButton>();
+            if (button == null || !button.ConfigureSkill(skill.id, icon))
+            {
+                Debug.LogError(
+                    "The skill button prefab could not be configured for '" + skill.id + "'.",
+                    buttonObject);
+                Destroy(buttonObject);
+                continue;
+            }
+
+            RectTransform buttonRect = buttonObject.transform as RectTransform;
+            if (buttonRect == null)
+            {
+                Debug.LogError("The skill button prefab must use a RectTransform.", buttonObject);
+                Destroy(buttonObject);
+                continue;
+            }
+
+            buttonRect.anchorMin = Vector2.zero;
+            buttonRect.anchorMax = Vector2.zero;
+            buttonRect.pivot = Vector2.zero;
+            buttonRect.anchoredPosition = new Vector2(buttonIndex * 62f, 0f);
+            buttonObject.name = skill.id + "SkillButton";
+            buttonIndex++;
+        }
     }
 
     private void Update()
@@ -1426,26 +1540,62 @@ public class UIManager : MonoBehaviour
         panelObject.SetActive(true);
     }
 
-    public void ToggleRoadBuilding()
+    public bool CanActivateSkill(string skillId)
     {
-        if (MapManager.Instance == null)
-        {
-            Debug.LogError("Cannot toggle road building because no MapManager is active.", this);
-            return;
-        }
-
-        MapManager.Instance.ToggleRoadBuilding();
+        return TryGetSkillDefinition(skillId, out SkillDefinition skill)
+            && TryGetSkillActionHandler(skill, out SkillActionHandler handler)
+            && handler.CanActivate(skill.id);
     }
 
-    public void ToggleVillagerSummoning()
+    public void ActivateSkill(string skillId)
     {
-        if (MapManager.Instance == null)
+        if (!TryGetSkillDefinition(skillId, out SkillDefinition skill))
         {
-            Debug.LogError("Cannot toggle villager summoning because no MapManager is active.", this);
+            Debug.LogError("Cannot activate missing skill definition '" + skillId + "'.", this);
             return;
         }
 
-        MapManager.Instance.ToggleVillagerSummoning();
+        if (!TryGetSkillActionHandler(skill, out SkillActionHandler handler))
+        {
+            Debug.LogError(
+                "No skill action handler is registered for action '" + skill.actionId
+                + "' used by skill '" + skill.id + "'.",
+                this);
+            return;
+        }
+
+        if (!handler.CanActivate(skill.id))
+        {
+            return;
+        }
+
+        handler.Activate(skill.id);
+    }
+
+    public bool SetSkillCursor(string skillId)
+    {
+        if (!TryGetSkillDefinition(skillId, out SkillDefinition skill)
+            || !TryGetSkillActionHandler(skill, out SkillActionHandler handler))
+        {
+            Debug.LogError("Cannot set a cursor for unregistered skill '" + skillId + "'.", this);
+            return false;
+        }
+
+        if (handler.CastingCursorImage == null
+            || !IsFiniteNonNegative(handler.CastingCursorHotspot.x)
+            || !IsFiniteNonNegative(handler.CastingCursorHotspot.y)
+            || handler.CastingCursorHotspot.x > handler.CastingCursorImage.width
+            || handler.CastingCursorHotspot.y > handler.CastingCursorImage.height)
+        {
+            Debug.LogError(
+                "Skill action handler '" + skill.actionId
+                + "' requires a cursor and an in-bounds, non-negative hotspot.",
+                handler);
+            return false;
+        }
+
+        SetCursor(handler.CastingCursorImage, handler.CastingCursorHotspot);
+        return true;
     }
 
     private bool TryGetPanel(int panelIndex, out GameObject panel)
@@ -1469,34 +1619,91 @@ public class UIManager : MonoBehaviour
         return true;
     }
 
-    public void SetRoadBuildingCursor(bool isRoadBuilding)
+    public void SetDefaultCursor()
     {
         if (settings == null)
         {
             return;
         }
 
-        Texture2D cursorImage = isRoadBuilding ? roadBuildCursorImage : defaultCursorImage;
-        Vector2 hotspot = isRoadBuilding
-            ? settings.roadBuildCursorHotspot
-            : settings.defaultCursorHotspot;
-        SetCursor(cursorImage, hotspot);
+        SetCursor(defaultCursorImage, settings.defaultCursorHotspot);
     }
 
-    public void SetVillagerSummoningCursor(bool isSummoning)
+    private void InitializeSkillActionHandlers()
     {
-        if (settings == null)
+        skillActionHandlersById.Clear();
+        if (skillActionHandlers == null)
         {
+            Debug.LogError("UIManager requires skill action handler references.", this);
             return;
         }
 
-        Texture2D cursorImage = isSummoning && summonVillagerCursorImage != null
-            ? summonVillagerCursorImage
-            : defaultCursorImage;
-        Vector2 hotspot = isSummoning
-            ? settings.summonVillagerCursorHotspot
-            : settings.defaultCursorHotspot;
-        SetCursor(cursorImage, hotspot);
+        foreach (SkillActionHandler handler in skillActionHandlers)
+        {
+            if (handler == null || string.IsNullOrWhiteSpace(handler.ActionId))
+            {
+                Debug.LogError(
+                    "UIManager skill action handlers must be assigned and have a non-empty action ID.",
+                    this);
+                continue;
+            }
+
+            string actionId = handler.ActionId.Trim();
+            if (skillActionHandlersById.ContainsKey(actionId))
+            {
+                Debug.LogError(
+                    "More than one skill action handler is registered for action '"
+                    + handler.ActionId + "'.",
+                    handler);
+                continue;
+            }
+
+            skillActionHandlersById.Add(actionId, handler);
+        }
+
+        SkillDefinition[] skillDefinitions = GameData.Instance.skillDefinitions;
+        if (skillDefinitions == null)
+        {
+            Debug.LogError("Skill definitions could not be loaded from GameData.", this);
+            return;
+        }
+
+        foreach (SkillDefinition skill in skillDefinitions)
+        {
+            if (skill != null && !skillActionHandlersById.ContainsKey(skill.actionId))
+            {
+                Debug.LogError(
+                    "No skill action handler is registered for action '" + skill.actionId
+                    + "' used by skill '" + skill.id + "'.",
+                    this);
+            }
+        }
+    }
+
+    private bool TryGetSkillDefinition(string skillId, out SkillDefinition skill)
+    {
+        if (string.IsNullOrWhiteSpace(skillId))
+        {
+            skill = null;
+            return false;
+        }
+
+        return GameData.Instance.TryGetSkillDefinition(skillId, out skill);
+    }
+
+    private bool TryGetSkillActionHandler(
+        SkillDefinition skill,
+        out SkillActionHandler handler)
+    {
+        handler = null;
+        return skill != null
+            && !string.IsNullOrWhiteSpace(skill.actionId)
+            && skillActionHandlersById.TryGetValue(skill.actionId, out handler);
+    }
+
+    private static bool IsFiniteNonNegative(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value) && value >= 0f;
     }
 
     private static void SetCursor(Texture2D cursorImage, Vector2 hotspot)
