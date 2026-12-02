@@ -582,6 +582,8 @@ public class VillagerScaleSettings
 public class VillagerSettings
 {
     public VillagerScaleSettings villagerScaleSettings = new VillagerScaleSettings();
+    public VillagerCarryAnimationSettings playerCarryAnimation =
+        new VillagerCarryAnimationSettings();
     public RequiredItemWaitInterruptibilitySettings requiredItemWaitInterruptibility =
         new RequiredItemWaitInterruptibilitySettings();
     public int combatHelpCallRangeCells = 8;
@@ -645,6 +647,13 @@ public class VillagerSettings
             new ArmMotionPoint { x = 0.3f, y = 0.05f, z = 0f }
         }
     };
+}
+
+[Serializable]
+public class VillagerCarryAnimationSettings
+{
+    public float frameDurationSeconds = 0.14f;
+    public MonsterAttackFrameRecord[] frames;
 }
 
 [Serializable]
@@ -712,6 +721,7 @@ public class DroppedLootSettings
 {
     public float lifetimeSeconds = 1200f;
     public float pickupDistance = 0.35f;
+    public float manaCostPerGridCell = 1f;
 }
 
 public enum VillagerItemType

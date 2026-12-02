@@ -95,7 +95,8 @@
     },
     "droppedLootSettings": {
         "lifetimeSeconds": 1200,
-        "pickupDistance": 0.35
+        "pickupDistance": 0.35,
+        "manaCostPerGridCell": 0.2
     },
     "villagerSettings": {
         "villagerScaleSettings": {
@@ -107,6 +108,35 @@
                 "minimum": { "x": 0.95, "y": 1 },
                 "maximum": { "x": 1.2, "y": 1.2 }
             }
+        },
+        "playerCarryAnimation": {
+            "frameDurationSeconds": 0.14,
+            "frames": [
+                {
+                    "bodyParts": [
+                        { "name": "leftArm", "position": { "x": 0, "y": 0, "z": -75 } },
+                        { "name": "rightArm", "position": { "x": 0, "y": 0, "z": 75 } },
+                        { "name": "leftLeg", "position": { "x": 0, "y": 0, "z": 40 } },
+                        { "name": "rightLeg", "position": { "x": 0, "y": 0, "z": -40 } }
+                    ]
+                },
+                {
+                    "bodyParts": [
+                        { "name": "leftArm", "position": { "x": 0, "y": 0, "z": 40 } },
+                        { "name": "rightArm", "position": { "x": 0, "y": 0, "z": -40 } },
+                        { "name": "leftLeg", "position": { "x": 0, "y": 0, "z": -35 } },
+                        { "name": "rightLeg", "position": { "x": 0, "y": 0, "z": 35 } }
+                    ]
+                },
+                {
+                    "bodyParts": [
+                        { "name": "leftArm", "position": { "x": 0, "y": 0, "z": -120 } },
+                        { "name": "rightArm", "position": { "x": 0, "y": 0, "z": 120 } },
+                        { "name": "leftLeg", "position": { "x": 0, "y": 0, "z": 50 } },
+                        { "name": "rightLeg", "position": { "x": 0, "y": 0, "z": -50 } }
+                    ]
+                }
+            ]
         },
         "combatHelpCallRangeCells": 8,
         "communityStorageOperationPriority": 20,

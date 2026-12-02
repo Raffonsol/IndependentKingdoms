@@ -58,7 +58,8 @@ public class Player : MonoBehaviour
             {
                 if (record != null
                     && record.Villager != null
-                    && record.Villager.isActiveAndEnabled)
+                    && (record.Villager.isActiveAndEnabled
+                        || record.Villager.IsPlayerCarried))
                 {
                     count++;
                 }
@@ -256,12 +257,13 @@ public class Player : MonoBehaviour
     {
         if (resources != null)
         {
+            MapManager mapManager = MapManager.Instance;
+            int storedAmount = mapManager != null
+                ? mapManager.GetTownStoredResourceAmount(resourceType)
+                : 0;
             if (GameData.Instance.IsCommunityStorageResource(resourceType))
             {
-                MapManager mapManager = MapManager.Instance;
-                amount = mapManager != null
-                    ? mapManager.GetCommunityStorageAmount(resourceType)
-                    : 0;
+                amount = storedAmount;
                 return true;
             }
 
@@ -269,7 +271,7 @@ public class Player : MonoBehaviour
             {
                 if (resource != null && resource.type == resourceType)
                 {
-                    amount = resource.amount;
+                    amount = resource.amount + storedAmount;
                     return true;
                 }
             }
@@ -496,39 +498,66 @@ public class Player : MonoBehaviour
         MapManager mapManager = MapManager.Instance;
         foreach (ResourceCost cost in costs)
         {
-            if (gameData.IsCommunityStorageResource(cost.resourceType))
+            if (cost.amount == 0)
             {
-                if (cost.amount == 0)
-                {
-                    continue;
-                }
-
-                if (mapManager == null
-                    || !mapManager.TryWithdrawCommunityStorageAmount(
-                        cost.resourceType,
-                        cost.amount))
-                {
-                    Debug.LogError(
-                        "Could not withdraw " + cost.amount + " " + cost.resourceType
-                        + " from community storage after validating resource costs.",
-                        this);
-                    return false;
-                }
-
                 continue;
             }
 
+            int personalAmount = GetPersonalResourceAmount(cost.resourceType);
+            int amountToWithdrawFromStorage =
+                gameData.IsCommunityStorageResource(cost.resourceType)
+                    ? cost.amount
+                    : Mathf.Max(0, cost.amount - personalAmount);
+            if (amountToWithdrawFromStorage > 0)
+            {
+                if (mapManager == null
+                    || !mapManager.TryWithdrawTownStoredResourceAmount(
+                        cost.resourceType,
+                        amountToWithdrawFromStorage))
+                {
+                    Debug.LogError(
+                        "Could not withdraw " + amountToWithdrawFromStorage + " " + cost.resourceType
+                        + " from town storage after validating resource costs.",
+                        this);
+                    return false;
+                }
+            }
+
+            int amountToWithdrawFromPlayer =
+                gameData.IsCommunityStorageResource(cost.resourceType)
+                    ? 0
+                    : Mathf.Min(cost.amount, personalAmount);
             foreach (ResourceRecord resource in resources)
             {
-                if (resource != null && resource.type == cost.resourceType)
+                if (resource != null
+                    && resource.type == cost.resourceType
+                    && amountToWithdrawFromPlayer > 0)
                 {
-                    resource.amount -= cost.amount;
+                    resource.amount -= amountToWithdrawFromPlayer;
                     break;
                 }
             }
         }
 
         return true;
+    }
+
+    private int GetPersonalResourceAmount(ResourceType resourceType)
+    {
+        if (resources == null)
+        {
+            return 0;
+        }
+
+        foreach (ResourceRecord resource in resources)
+        {
+            if (resource != null && resource.type == resourceType)
+            {
+                return resource.amount;
+            }
+        }
+
+        return 0;
     }
 
     public GameObject PlaceClaimedSpace(HousePlotRecord housePlot)
@@ -785,6 +814,8 @@ public class Player : MonoBehaviour
         {
             villager.ConfigureGatheringAnimation(rightArm.transform);
         }
+        villager.ConfigurePlayerCarryAnimation(
+            GameData.Instance.villagerSettings.playerCarryAnimation);
         Person person = restoredPerson ?? new Person
         {
             isMale = body.isMale,

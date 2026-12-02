@@ -5,6 +5,8 @@ public class HouseWorkplace : MonoBehaviour
 {
     private readonly List<VillagerInventoryEntry> storedItems =
         new List<VillagerInventoryEntry>();
+    private readonly List<VillagerResourceEntry> storedResources =
+        new List<VillagerResourceEntry>();
     private readonly Dictionary<Villager, VillagerItemType> reservedStoredItems =
         new Dictionary<Villager, VillagerItemType>();
     private Villager assignedWorker;
@@ -42,9 +44,28 @@ public class HouseWorkplace : MonoBehaviour
         }
     }
 
+    public int StoredResourceCount
+    {
+        get
+        {
+            int total = 0;
+            foreach (VillagerResourceEntry entry in storedResources)
+            {
+                total += entry != null ? Mathf.Max(0, entry.amount) : 0;
+            }
+
+            return total;
+        }
+    }
+
+    public int StoredAmount
+    {
+        get { return StoredItemCount + StoredResourceCount; }
+    }
+
     public int RemainingCapacity
     {
-        get { return Mathf.Max(0, Capacity - StoredItemCount); }
+        get { return Mathf.Max(0, Capacity - StoredAmount); }
     }
 
     public bool IsFull
@@ -321,6 +342,84 @@ public class HouseWorkplace : MonoBehaviour
             amount = amount
         });
         return true;
+    }
+
+    public bool CanStoreResource(ResourceType resourceType, int amount)
+    {
+        return IsInitialized
+            && System.Enum.IsDefined(typeof(ResourceType), resourceType)
+            && amount > 0
+            && amount <= RemainingCapacity;
+    }
+
+    public bool TryStoreResource(ResourceType resourceType, int amount)
+    {
+        if (!CanStoreResource(resourceType, amount))
+        {
+            return false;
+        }
+
+        foreach (VillagerResourceEntry entry in storedResources)
+        {
+            if (entry.resourceType == resourceType)
+            {
+                entry.amount += amount;
+                return true;
+            }
+        }
+
+        storedResources.Add(new VillagerResourceEntry
+        {
+            resourceType = resourceType,
+            amount = amount
+        });
+        return true;
+    }
+
+    public int GetStoredResourceAmount(ResourceType resourceType)
+    {
+        foreach (VillagerResourceEntry entry in storedResources)
+        {
+            if (entry.resourceType == resourceType)
+            {
+                return entry.amount;
+            }
+        }
+
+        return 0;
+    }
+
+    public bool TryWithdrawStoredResource(
+        ResourceType resourceType,
+        int requestedAmount,
+        out int withdrawnAmount)
+    {
+        withdrawnAmount = 0;
+        if (!System.Enum.IsDefined(typeof(ResourceType), resourceType)
+            || requestedAmount <= 0)
+        {
+            return false;
+        }
+
+        for (int index = 0; index < storedResources.Count; index++)
+        {
+            VillagerResourceEntry entry = storedResources[index];
+            if (entry == null || entry.resourceType != resourceType)
+            {
+                continue;
+            }
+
+            withdrawnAmount = Mathf.Min(requestedAmount, entry.amount);
+            entry.amount -= withdrawnAmount;
+            if (entry.amount <= 0)
+            {
+                storedResources.RemoveAt(index);
+            }
+
+            return withdrawnAmount > 0;
+        }
+
+        return false;
     }
 
     public bool TryReserveStoredItem(Villager villager, VillagerItemType itemType)

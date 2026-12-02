@@ -114,11 +114,12 @@ public class MessageSystem : MonoBehaviour
             panelImage.type = Image.Type.Sliced;
         }
 
-        Vector2 viewportSize = messageViewport.sizeDelta;
-        viewportSize.y = visibleMessageCount * MessageRowHeight
+        float viewportHeight = visibleMessageCount * MessageRowHeight
             + (visibleMessageCount - 1) * MessageRowSpacing
             + 12f;
-        messageViewport.sizeDelta = viewportSize;
+        messageViewport.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Vertical,
+            viewportHeight);
 
         messagePanel.SetActive(false);
         RefreshMessageList();

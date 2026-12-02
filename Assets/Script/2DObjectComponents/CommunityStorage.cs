@@ -101,10 +101,12 @@ public class CommunityStorage : MonoBehaviour
         int total = 0;
         for (int index = 0; index < resourceAmounts.Length; index++)
         {
-            if (GameData.Instance.IsCommunityStorageResource((ResourceType)index))
-            {
-                total += resourceAmounts[index];
-            }
+            total += resourceAmounts[index];
+        }
+
+        for (int index = 0; index < itemAmounts.Length; index++)
+        {
+            total += itemAmounts[index];
         }
 
         return total;
@@ -145,6 +147,33 @@ public class CommunityStorage : MonoBehaviour
         return depositedAmount > 0;
     }
 
+    public bool CanDepositResource(ResourceType resourceType, int amount)
+    {
+        return IsInitialized
+            && Enum.IsDefined(typeof(ResourceType), resourceType)
+            && amount > 0
+            && amount <= RemainingCapacity;
+    }
+
+    public bool CanDepositItem(VillagerItemType itemType, int amount)
+    {
+        return IsInitialized
+            && Enum.IsDefined(typeof(VillagerItemType), itemType)
+            && amount > 0
+            && amount <= RemainingCapacity;
+    }
+
+    public bool TryDepositItem(VillagerItemType itemType, int amount)
+    {
+        if (!CanDepositItem(itemType, amount))
+        {
+            return false;
+        }
+
+        itemAmounts[Convert.ToInt32(itemType)] += amount;
+        return true;
+    }
+
     public bool TryWithdraw(ResourceType resourceType, int requestedAmount, out int withdrawnAmount)
     {
         withdrawnAmount = 0;
@@ -164,8 +193,7 @@ public class CommunityStorage : MonoBehaviour
     {
         resourceIndex = -1;
         if (!IsInitialized
-            || !Enum.IsDefined(typeof(ResourceType), resourceType)
-            || !GameData.Instance.IsCommunityStorageResource(resourceType))
+            || !Enum.IsDefined(typeof(ResourceType), resourceType))
         {
             return false;
         }

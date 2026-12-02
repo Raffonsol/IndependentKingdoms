@@ -551,7 +551,8 @@ public class UIManager : MonoBehaviour
 
         if (!Input.GetMouseButtonDown(0)
             || (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
-            || (MapManager.Instance != null && MapManager.Instance.IsWorldInteractionActive))
+            || (MapManager.Instance != null && MapManager.Instance.IsWorldInteractionActive)
+            || IsSkillWorldInteractionActive())
         {
             return;
         }
@@ -579,6 +580,7 @@ public class UIManager : MonoBehaviour
 
     private void HandleEscapePressed()
     {
+        CancelSkillWorldInteractions(null);
         if (panels == null)
         {
             Debug.LogError("Cannot handle Escape because no game panels are configured.", this);
@@ -1442,6 +1444,15 @@ public class UIManager : MonoBehaviour
             return;
         }
 
+        if (!panel.activeSelf)
+        {
+            CancelSkillWorldInteractions(null);
+            if (MapManager.Instance != null)
+            {
+                MapManager.Instance.CancelWorldInteraction();
+            }
+        }
+
         panel.SetActive(!panel.activeSelf);
     }
 
@@ -1569,7 +1580,44 @@ public class UIManager : MonoBehaviour
             return;
         }
 
+        CancelSkillWorldInteractions(handler);
         handler.Activate(skill.id);
+    }
+
+    private bool IsSkillWorldInteractionActive()
+    {
+        if (skillActionHandlers == null)
+        {
+            return false;
+        }
+
+        foreach (SkillActionHandler handler in skillActionHandlers)
+        {
+            if (handler != null && handler.IsWorldInteractionActive)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void CancelSkillWorldInteractions(SkillActionHandler except)
+    {
+        if (skillActionHandlers == null)
+        {
+            return;
+        }
+
+        foreach (SkillActionHandler handler in skillActionHandlers)
+        {
+            if (handler != null
+                && handler != except
+                && handler.IsWorldInteractionActive)
+            {
+                handler.Cancel();
+            }
+        }
     }
 
     public bool SetSkillCursor(string skillId)

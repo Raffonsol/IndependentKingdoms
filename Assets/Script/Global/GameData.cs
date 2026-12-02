@@ -1918,6 +1918,16 @@ public class GameData
         return true;
     }
 
+    private static bool IsValidVillagerCarryAnimationSettings(
+        VillagerCarryAnimationSettings settings)
+    {
+        return settings != null
+            && IsFinitePositive(settings.frameDurationSeconds)
+            && settings.frames != null
+            && settings.frames.Length == 3
+            && AreValidMonsterAttackFrames(settings.frames);
+    }
+
     private static bool IsValidMonsterPartName(string partName)
     {
         return partName.IndexOfAny(new[] { '/', '\\' }) < 0;
@@ -2989,10 +2999,12 @@ public class GameData
 
             DroppedLootSettings jsonDroppedLootSettings = jsonSettings.droppedLootSettings;
             if (!IsFinitePositive(jsonDroppedLootSettings.lifetimeSeconds)
-                || !IsFinitePositive(jsonDroppedLootSettings.pickupDistance))
+                || !IsFinitePositive(jsonDroppedLootSettings.pickupDistance)
+                || !IsFiniteNonNegative(jsonDroppedLootSettings.manaCostPerGridCell))
             {
                 Debug.LogError(
-                    "Dropped loot settings must define a positive lifetime and pickup distance.");
+                    "Dropped loot settings must define a positive lifetime and pickup distance, "
+                    + "and a finite, non-negative mana cost per grid cell.");
                 return new GameSettingsCollection();
             }
 
@@ -3033,7 +3045,8 @@ public class GameData
                 droppedLootSettings = new DroppedLootSettings
                 {
                     lifetimeSeconds = jsonDroppedLootSettings.lifetimeSeconds,
-                    pickupDistance = jsonDroppedLootSettings.pickupDistance
+                    pickupDistance = jsonDroppedLootSettings.pickupDistance,
+                    manaCostPerGridCell = jsonDroppedLootSettings.manaCostPerGridCell
                 },
                 villagerSettings = jsonSettings.villagerSettings,
                 resourceSettings = jsonSettings.resourceSettings,
@@ -3272,6 +3285,8 @@ public class GameData
                 || !IsFinite(villagerSettings.maleResourceHoldingArmPosition.x)
                 || !IsFinite(villagerSettings.maleResourceHoldingArmPosition.y)
                 || !IsFinite(villagerSettings.maleResourceHoldingArmPosition.z)
+                || !IsValidVillagerCarryAnimationSettings(
+                    villagerSettings.playerCarryAnimation)
                 || villagerSettings.femaleResourceHoldingArmPosition == null
                 || !IsFinite(villagerSettings.femaleResourceHoldingArmPosition.x)
                 || !IsFinite(villagerSettings.femaleResourceHoldingArmPosition.y)
@@ -3285,7 +3300,8 @@ public class GameData
                 Debug.LogError(
                     "Villager settings contain an invalid combat help-call range, movement, fatigue, housing-search, "
                     + "resource-search retry, path-failure stuck duration, "
-                    + "required-item wait priority/interruptibility, gender-specific gathering, or resource-holding values.");
+                    + "required-item wait priority/interruptibility, gender-specific gathering, "
+                    + "resource-holding values, or player-carry animation frames.");
                 return new GameSettingsCollection();
             }
 

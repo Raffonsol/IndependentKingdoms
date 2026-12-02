@@ -14,6 +14,8 @@ public class ResourceHoverTooltip : HoverTooltip
         new List<StorageTooltipIconEntry>();
     private readonly Dictionary<ResourceType, Sprite> resourceIconCache =
         new Dictionary<ResourceType, Sprite>();
+    private readonly Dictionary<VillagerItemType, Sprite> itemIconCache =
+        new Dictionary<VillagerItemType, Sprite>();
     private bool loggedMissingIconManager;
 
     protected override void Awake()
@@ -94,6 +96,19 @@ public class ResourceHoverTooltip : HoverTooltip
                     GetResourceIcon(resourceType)));
             }
 
+            foreach (VillagerItemType itemType in Enum.GetValues(typeof(VillagerItemType)))
+            {
+                int amount = storage.GetItemAmount(itemType);
+                if (amount <= 0)
+                {
+                    continue;
+                }
+
+                communityResourceRows.Add(new StorageTooltipIconEntry(
+                    itemType + ": " + amount,
+                    GetItemIcon(itemType)));
+            }
+
             if (communityResourceRows.Count == 0)
             {
                 amountLines.Append("Empty");
@@ -129,6 +144,31 @@ public class ResourceHoverTooltip : HoverTooltip
         {
             icon = uiManager.GetResourceIcon(resourceType);
             resourceIconCache.Add(resourceType, icon);
+        }
+
+        return icon;
+    }
+
+    private Sprite GetItemIcon(VillagerItemType itemType)
+    {
+        UIManager uiManager = UIManager.Instance;
+        if (uiManager == null)
+        {
+            if (!loggedMissingIconManager)
+            {
+                Debug.LogError(
+                    "Community storage icons require an active UIManager.",
+                    this);
+                loggedMissingIconManager = true;
+            }
+
+            return null;
+        }
+
+        if (!itemIconCache.TryGetValue(itemType, out Sprite icon))
+        {
+            icon = uiManager.GetItemIcon(itemType);
+            itemIconCache.Add(itemType, icon);
         }
 
         return icon;

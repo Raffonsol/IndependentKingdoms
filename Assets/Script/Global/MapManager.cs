@@ -252,6 +252,46 @@ public class MapManager : MonoBehaviour
         return loot != null;
     }
 
+    public bool TryGetDroppedLootAtWorldPosition(
+        Vector3 worldPosition,
+        out DroppedLoot loot)
+    {
+        loot = null;
+        if (settings == null
+            || settings.gridCellSize <= 0f
+            || droppedLootSettings == null)
+        {
+            return false;
+        }
+
+        float nearestDistanceSquared = float.PositiveInfinity;
+        foreach (DroppedLoot candidate in droppedLoot)
+        {
+            if (candidate == null || !candidate.IsAvailable)
+            {
+                continue;
+            }
+
+            Vector2 offset = (Vector2)worldPosition - (Vector2)candidate.transform.position;
+            SpriteRenderer spriteRenderer = candidate.GetComponent<SpriteRenderer>();
+            Vector2 hitExtents = spriteRenderer != null
+                ? (Vector2)spriteRenderer.bounds.extents
+                : Vector2.one * Mathf.Max(
+                    droppedLootSettings.pickupDistance,
+                    settings.gridCellSize * 0.5f);
+            float distanceSquared = offset.sqrMagnitude;
+            if (Mathf.Abs(offset.x) <= hitExtents.x + droppedLootSettings.pickupDistance
+                && Mathf.Abs(offset.y) <= hitExtents.y + droppedLootSettings.pickupDistance
+                && distanceSquared < nearestDistanceSquared)
+            {
+                nearestDistanceSquared = distanceSquared;
+                loot = candidate;
+            }
+        }
+
+        return loot != null;
+    }
+
     public bool SpawnDroppedResource(
         Vector3 position,
         ResourceType resourceType,
@@ -2280,7 +2320,6 @@ public class MapManager : MonoBehaviour
                     || savedAmount.amount <= 0
                     || !Enum.TryParse(savedAmount.resourceType, out ResourceType resourceType)
                     || !Enum.IsDefined(typeof(ResourceType), resourceType)
-                    || !GameData.Instance.IsCommunityStorageResource(resourceType)
                     || !storage.TryDeposit(resourceType, savedAmount.amount, out int depositedAmount)
                     || depositedAmount != savedAmount.amount)
                 {
@@ -2396,6 +2435,11 @@ public class MapManager : MonoBehaviour
     public bool IsRoadBuilding
     {
         get { return isRoadBuilding; }
+    }
+
+    public bool IsVillagerSummoning
+    {
+        get { return isVillagerSummoning; }
     }
 
     public bool IsWorldInteractionActive
@@ -3261,12 +3305,71 @@ public class MapManager : MonoBehaviour
 
     public int GetCommunityStorageAmount(ResourceType resourceType)
     {
+        if (!Enum.IsDefined(typeof(ResourceType), resourceType)
+            || !GameData.Instance.IsCommunityStorageResource(resourceType))
+        {
+            return 0;
+        }
+
+        int total = 0;
+        foreach (CommunityStorage storage in communityStorages)
+        {
+            if (storage != null)
+            {
+                total += storage.GetAmount(resourceType);
+            }
+        }
+
+        return total;
+    }
+
+    public int GetTownStoredResourceAmount(ResourceType resourceType)
+    {
         if (!Enum.IsDefined(typeof(ResourceType), resourceType))
         {
             return 0;
         }
 
         int total = 0;
+        HashSet<GameObject> countedHouses = new HashSet<GameObject>();
+        foreach (KeyValuePair<Villager, GameObject> residentHouse in completedHouseObjects)
+        {
+            total += GetHouseStoredResourceAmount(
+                residentHouse.Value,
+                resourceType,
+                countedHouses);
+        }
+
+        foreach (AvailableHouseRecord availableHouse in availableHouses)
+        {
+            if (availableHouse != null)
+            {
+                total += GetHouseStoredResourceAmount(
+                    availableHouse.houseObject,
+                    resourceType,
+                    countedHouses);
+            }
+        }
+
+        foreach (AvailableHouseRecord workplaceHouse in claimedWorkplaceHouses.Values)
+        {
+            if (workplaceHouse != null)
+            {
+                total += GetHouseStoredResourceAmount(
+                    workplaceHouse.houseObject,
+                    resourceType,
+                    countedHouses);
+            }
+        }
+
+        foreach (GameObject workplaceObject in workplacePlotObjects.Values)
+        {
+            total += GetHouseStoredResourceAmount(
+                workplaceObject,
+                resourceType,
+                countedHouses);
+        }
+
         foreach (CommunityStorage storage in communityStorages)
         {
             if (storage != null)
@@ -3350,6 +3453,20 @@ public class MapManager : MonoBehaviour
         return workplace != null ? workplace.GetStoredItemAmount(itemType) : 0;
     }
 
+    private static int GetHouseStoredResourceAmount(
+        GameObject houseObject,
+        ResourceType resourceType,
+        ISet<GameObject> countedHouses)
+    {
+        if (houseObject == null || !countedHouses.Add(houseObject))
+        {
+            return 0;
+        }
+
+        HouseWorkplace workplace = houseObject.GetComponent<HouseWorkplace>();
+        return workplace != null ? workplace.GetStoredResourceAmount(resourceType) : 0;
+    }
+
     public int GetCommunityStorageTotalAmount()
     {
         int totalAmount = 0;
@@ -3369,7 +3486,6 @@ public class MapManager : MonoBehaviour
         int requestedAmount)
     {
         if (requestedAmount <= 0
-            || !GameData.Instance.IsCommunityStorageResource(resourceType)
             || GetCommunityStorageAmount(resourceType) < requestedAmount)
         {
             return false;
@@ -3398,6 +3514,122 @@ public class MapManager : MonoBehaviour
         return false;
     }
 
+    public bool TryWithdrawTownStoredResourceAmount(
+        ResourceType resourceType,
+        int requestedAmount)
+    {
+        if (requestedAmount <= 0
+            || !Enum.IsDefined(typeof(ResourceType), resourceType)
+            || GetTownStoredResourceAmount(resourceType) < requestedAmount)
+        {
+            return false;
+        }
+
+        int remainingAmount = requestedAmount;
+        HashSet<GameObject> countedHouses = new HashSet<GameObject>();
+        foreach (KeyValuePair<Villager, GameObject> residentHouse in completedHouseObjects)
+        {
+            remainingAmount -= WithdrawHouseResource(
+                residentHouse.Value,
+                resourceType,
+                remainingAmount,
+                countedHouses);
+            if (remainingAmount == 0)
+            {
+                return true;
+            }
+        }
+
+        foreach (AvailableHouseRecord availableHouse in availableHouses)
+        {
+            if (availableHouse != null)
+            {
+                remainingAmount -= WithdrawHouseResource(
+                    availableHouse.houseObject,
+                    resourceType,
+                    remainingAmount,
+                    countedHouses);
+                if (remainingAmount == 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        foreach (AvailableHouseRecord workplaceHouse in claimedWorkplaceHouses.Values)
+        {
+            if (workplaceHouse != null)
+            {
+                remainingAmount -= WithdrawHouseResource(
+                    workplaceHouse.houseObject,
+                    resourceType,
+                    remainingAmount,
+                    countedHouses);
+                if (remainingAmount == 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        foreach (GameObject workplaceObject in workplacePlotObjects.Values)
+        {
+            remainingAmount -= WithdrawHouseResource(
+                workplaceObject,
+                resourceType,
+                remainingAmount,
+                countedHouses);
+            if (remainingAmount == 0)
+            {
+                return true;
+            }
+        }
+
+        foreach (CommunityStorage storage in communityStorages)
+        {
+            if (storage == null
+                || !storage.TryWithdraw(resourceType, remainingAmount, out int withdrawnAmount))
+            {
+                continue;
+            }
+
+            RefreshCommunityStorageIcons(storage, resourceType);
+            remainingAmount -= withdrawnAmount;
+            if (remainingAmount == 0)
+            {
+                return true;
+            }
+        }
+
+        Debug.LogError(
+            "Stored resource amounts changed while withdrawing " + requestedAmount
+            + " " + resourceType + ".");
+        return false;
+    }
+
+    private static int WithdrawHouseResource(
+        GameObject houseObject,
+        ResourceType resourceType,
+        int requestedAmount,
+        ISet<GameObject> countedHouses)
+    {
+        if (requestedAmount <= 0
+            || houseObject == null
+            || !countedHouses.Add(houseObject))
+        {
+            return 0;
+        }
+
+        HouseWorkplace workplace = houseObject.GetComponent<HouseWorkplace>();
+        return workplace != null
+            && workplace.TryWithdrawStoredResource(
+                resourceType,
+                requestedAmount,
+                out int withdrawnAmount)
+            ? withdrawnAmount
+            : 0;
+    }
+
     public bool TryDepositCommunityStorage(
         CommunityStorage storage,
         ResourceType resourceType,
@@ -3415,6 +3647,16 @@ public class MapManager : MonoBehaviour
 
         RefreshCommunityStorageIcons(storage, resourceType);
         return true;
+    }
+
+    public bool TryDepositCommunityStorageItem(
+        CommunityStorage storage,
+        VillagerItemType itemType,
+        int amount)
+    {
+        return storage != null
+            && communityStorages.Contains(storage)
+            && storage.TryDepositItem(itemType, amount);
     }
 
     public bool TryWithdrawCommunityStorage(
@@ -3470,6 +3712,38 @@ public class MapManager : MonoBehaviour
         return waterCells.Contains(cell)
             || IsResourceCellOccupied(cell)
             || IsEnvironmentCellOccupied(cell);
+    }
+
+    public bool IsCellAvailableForPlayerDrop(
+        Vector3 worldPosition,
+        Villager carriedVillager,
+        DroppedLoot carriedLoot)
+    {
+        if (settings == null || settings.gridCellSize <= 0f)
+        {
+            return false;
+        }
+
+        Vector2Int cell = WorldPositionToGridCell(worldPosition, settings.gridCellSize);
+        if (IsCellOccupiedForResourceSpawn(cell, true, carriedVillager))
+        {
+            return false;
+        }
+
+        foreach (DroppedLoot candidate in droppedLoot)
+        {
+            if (candidate != null
+                && candidate != carriedLoot
+                && candidate.IsAvailable
+                && WorldPositionToGridCell(
+                    candidate.transform.position,
+                    settings.gridCellSize) == cell)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public bool TryGetNearestAvailableCellPosition(
@@ -7409,7 +7683,8 @@ public class MapManager : MonoBehaviour
 
     private bool IsCellOccupiedForResourceSpawn(
         Vector2Int cell,
-        bool includeActors = true)
+        bool includeActors = true,
+        Villager ignoredVillager = null)
     {
         if (!IsCellInsideMap(cell)
             || waterCells.Contains(cell)
@@ -7446,6 +7721,7 @@ public class MapManager : MonoBehaviour
             {
                 Villager villager = record != null ? record.Villager : null;
                 if (villager != null
+                    && villager != ignoredVillager
                     && villager.gameObject.activeInHierarchy
                     && WorldPositionToGridCell(villager.transform.position, settings.gridCellSize) == cell)
                 {
@@ -7617,6 +7893,11 @@ public class MapManager : MonoBehaviour
         }
 
         StartRoadBuilding(skillId);
+    }
+
+    public void CancelWorldInteraction()
+    {
+        StopWorldInteraction();
     }
 
     private void StartRoadBuilding(string skillId)

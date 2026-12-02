@@ -15,6 +15,14 @@
             "actionId": "summon_immigrants",
             "iconIndex": 1,
             "showManaCost": true
+        },
+        {
+            "id": "pick_up",
+            "name": "Pick Up",
+            "description": "Pick up a dropped item, resource, or villager and move it. Moving costs 1 Mana per 5 grid cells, rounded up. Items and resources can be placed in storage or on empty ground; villagers must be placed on an empty cell.",
+            "actionId": "pick_up",
+            "iconIndex": 2,
+            "showManaCost": false
         }
     ]
 }

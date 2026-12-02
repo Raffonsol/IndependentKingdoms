@@ -7,6 +7,15 @@ public class SummonVillagerSkillActionHandler : SkillActionHandler
         get { return "summon_immigrants"; }
     }
 
+    public override bool IsWorldInteractionActive
+    {
+        get
+        {
+            MapManager mapManager = MapManager.Instance;
+            return mapManager != null && mapManager.IsVillagerSummoning;
+        }
+    }
+
     public override bool CanActivate(string skillId)
     {
         Player player = Player.Instance;
@@ -23,6 +32,15 @@ public class SummonVillagerSkillActionHandler : SkillActionHandler
         }
 
         mapManager.ToggleVillagerSummoning(skillId);
+    }
+
+    public override void Cancel()
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager != null && IsWorldInteractionActive)
+        {
+            mapManager.CancelWorldInteraction();
+        }
     }
 
     public override bool TryGetManaCost(string skillId, out int manaCost)

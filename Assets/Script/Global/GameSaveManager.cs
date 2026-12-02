@@ -106,6 +106,7 @@ public class GameSaveHome
     public bool hasAnnex;
     public GameSaveResourceAmount[] storedMaterials;
     public int workplaceCapacity;
+    public GameSaveAmount[] storedResources;
     public GameSaveAmount[] storedItems;
     public bool hasProductionProgress;
     public string productionItemType;
@@ -1153,6 +1154,24 @@ public static class GameSaveManager
             }
         }
 
+        if (savedHome.storedResources != null)
+        {
+            foreach (GameSaveAmount savedResource in savedHome.storedResources)
+            {
+                if (savedResource == null
+                    || savedResource.amount <= 0
+                    || !Enum.TryParse(savedResource.type, out ResourceType resourceType)
+                    || !Enum.IsDefined(typeof(ResourceType), resourceType)
+                    || !workplace.TryStoreResource(resourceType, savedResource.amount))
+                {
+                    Debug.LogError(
+                        "A saved house contains an invalid or over-capacity resource stack.",
+                        workplace);
+                    return false;
+                }
+            }
+        }
+
         if (savedHome.hasProductionProgress)
         {
             if (!Enum.TryParse(savedHome.productionItemType, out VillagerItemType productionItemType)
@@ -1469,6 +1488,7 @@ public static class GameSaveManager
             hasAnnex = houseVisual != null && houseVisual.HasAnnex,
             storedMaterials = CaptureResourceCosts(plot.storedMaterials),
             workplaceCapacity = workplace != null ? workplace.Capacity : 0,
+            storedResources = CaptureWorkplaceResources(workplace),
             storedItems = CaptureWorkplaceItems(workplace),
             hasProductionProgress = workplace != null && workplace.HasProductionProgress,
             productionItemType = workplace != null && workplace.HasProductionProgress
@@ -1502,6 +1522,7 @@ public static class GameSaveManager
             hasAnnex = houseVisual != null && houseVisual.HasAnnex,
             storedMaterials = CaptureResourceCosts(plot.storedMaterials),
             workplaceCapacity = workplace != null ? workplace.Capacity : 0,
+            storedResources = CaptureWorkplaceResources(workplace),
             storedItems = CaptureWorkplaceItems(workplace),
             hasProductionProgress = workplace != null && workplace.HasProductionProgress,
             productionItemType = workplace != null && workplace.HasProductionProgress
@@ -1603,6 +1624,30 @@ public static class GameSaveManager
         }
 
         return items.ToArray();
+    }
+
+    private static GameSaveAmount[] CaptureWorkplaceResources(HouseWorkplace workplace)
+    {
+        List<GameSaveAmount> resources = new List<GameSaveAmount>();
+        if (workplace == null)
+        {
+            return resources.ToArray();
+        }
+
+        foreach (ResourceType resourceType in Enum.GetValues(typeof(ResourceType)))
+        {
+            int amount = workplace.GetStoredResourceAmount(resourceType);
+            if (amount > 0)
+            {
+                resources.Add(new GameSaveAmount
+                {
+                    type = resourceType.ToString(),
+                    amount = amount
+                });
+            }
+        }
+
+        return resources.ToArray();
     }
 
     private static GameSaveResourceObject[] CaptureResourceObjects(MapManager mapManager)
@@ -1813,11 +1858,6 @@ public static class GameSaveManager
             List<GameSaveResourceAmount> resources = new List<GameSaveResourceAmount>();
             foreach (ResourceType resourceType in Enum.GetValues(typeof(ResourceType)))
             {
-                if (!GameData.Instance.IsCommunityStorageResource(resourceType))
-                {
-                    continue;
-                }
-
                 int amount = storage.GetAmount(resourceType);
                 if (amount > 0)
                 {
@@ -2045,7 +2085,11 @@ public static class GameSaveManager
                     || villager.home.storedMaterials == null
                     || villager.home.storedItems == null
                     || !IsValidResourceAmountArray(villager.home.storedMaterials, false, true)
-                    || !IsValidAmountArray(villager.home.storedItems, typeof(VillagerItemType))))
+                    || !IsValidAmountArray(villager.home.storedItems, typeof(VillagerItemType))
+                    || (villager.home.storedResources != null
+                        && !IsValidAmountArray(
+                            villager.home.storedResources,
+                            typeof(ResourceType)))))
             {
                 return false;
             }
@@ -2326,7 +2370,7 @@ public static class GameSaveManager
             foreach (GameSaveResourceAmount storedResource in storage.resources)
             {
                 if (!Enum.TryParse(storedResource.resourceType, out ResourceType resourceType)
-                    || !gameData.IsCommunityStorageResource(resourceType))
+                    || !Enum.IsDefined(typeof(ResourceType), resourceType))
                 {
                     return false;
                 }
@@ -2409,7 +2453,9 @@ public static class GameSaveManager
             || savedWorkplace.storedMaterials == null
             || !IsValidResourceAmountArray(savedWorkplace.storedMaterials, false, true)
             || savedWorkplace.storedItems == null
-            || !IsValidAmountArray(savedWorkplace.storedItems, typeof(VillagerItemType)))
+            || !IsValidAmountArray(savedWorkplace.storedItems, typeof(VillagerItemType))
+            || (savedWorkplace.storedResources != null
+                && !IsValidAmountArray(savedWorkplace.storedResources, typeof(ResourceType))))
         {
             return false;
         }

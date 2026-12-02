@@ -4,6 +4,16 @@ using UnityEngine;
 [RequireComponent(typeof(VillagerBrain), typeof(VillagerJobController))]
 public class Villager : Combatant
 {
+    private sealed class CarryAnimationPartState
+    {
+        public Transform transform;
+        public SpriteRenderer spriteRenderer;
+        public Vector3 originalLocalPosition;
+        public Quaternion originalLocalRotation;
+        public bool originalFlipX;
+        public bool originalFlipY;
+    }
+
     private enum FoodSeekingStage
     {
         CheckInventory,
@@ -189,6 +199,15 @@ public class Villager : Combatant
     private VillagerStorageSelector storageSelector;
     private VillagerHandMotion handMotion;
     private Transform villagerRightArm;
+    private readonly List<CarryAnimationPartState> carryAnimationParts =
+        new List<CarryAnimationPartState>();
+    private readonly Dictionary<string, int> carryAnimationPartIndices =
+        new Dictionary<string, int>(System.StringComparer.Ordinal);
+    private VillagerCarryAnimationSettings playerCarryAnimationSettings;
+    private Vector3[][] playerCarryFramePositions;
+    private bool[][] playerCarryFrameFlipX;
+    private bool[][] playerCarryFrameFlipY;
+    private float playerCarryAnimationElapsed;
     private SpriteRenderer resourceHoldingIconRenderer;
     private HouseSettings houseSettings;
     private CommunityStorageSettings communityStorageSettings;
@@ -265,9 +284,55 @@ public class Villager : Combatant
         get { return inventory; }
     }
 
+    public bool IsPlayerCarried { get; private set; }
+
     public IReadOnlyList<VillagerResourceEntry> ResourceInventory
     {
         get { return resourceInventory; }
+    }
+
+    internal bool TryBeginPlayerCarry()
+    {
+        if (IsPlayerCarried || !isActiveAndEnabled || !IsAlive)
+        {
+            return false;
+        }
+
+        StopConstructionAssistance();
+        if (jobController != null)
+        {
+            jobController.ReleaseForagingResource();
+        }
+
+        StopMoving();
+        if (handMotion != null)
+        {
+            handMotion.SetPaused(true);
+        }
+
+        IsPlayerCarried = true;
+        BeginPlayerCarryAnimation();
+        enabled = false;
+        return true;
+    }
+
+    internal bool TryEndPlayerCarry(Vector3 position)
+    {
+        if (!IsPlayerCarried)
+        {
+            return false;
+        }
+
+        transform.position = position;
+        RestorePlayerCarryAnimationPose();
+        if (handMotion != null)
+        {
+            handMotion.SetPaused(false);
+        }
+
+        IsPlayerCarried = false;
+        enabled = true;
+        return true;
     }
 
     public VillagerItemType? EquippedItem
@@ -934,6 +999,280 @@ public class Villager : Combatant
         this.villagerRightArm = villagerRightArm;
         ConfigureCombatAnimation(villagerRightArm);
         handMotion = GetComponent<VillagerHandMotion>();
+    }
+
+    internal bool ConfigurePlayerCarryAnimation(
+        VillagerCarryAnimationSettings animationSettings)
+    {
+        if (animationSettings == null
+            || animationSettings.frames == null
+            || animationSettings.frames.Length != 3
+            || animationSettings.frameDurationSeconds <= 0f
+            || float.IsNaN(animationSettings.frameDurationSeconds)
+            || float.IsInfinity(animationSettings.frameDurationSeconds))
+        {
+            Debug.LogError("Villager carry animation requires three valid frames and a positive frame duration.", this);
+            return false;
+        }
+
+        carryAnimationParts.Clear();
+        carryAnimationPartIndices.Clear();
+        SpriteRenderer[] renderers = GetComponentsInChildren<SpriteRenderer>(true);
+        foreach (SpriteRenderer renderer in renderers)
+        {
+            if (renderer.transform == transform
+                || renderer.gameObject.name == "CarriedResourceIcon"
+                || renderer.GetComponentInParent<GroundShadow>() != null)
+            {
+                continue;
+            }
+
+            if (carryAnimationPartIndices.ContainsKey(renderer.gameObject.name))
+            {
+                Debug.LogError(
+                    "Villager body-part object names must be unique for carry animation.",
+                    renderer);
+                carryAnimationParts.Clear();
+                carryAnimationPartIndices.Clear();
+                return false;
+            }
+
+            carryAnimationPartIndices.Add(renderer.gameObject.name, carryAnimationParts.Count);
+            carryAnimationParts.Add(new CarryAnimationPartState
+            {
+                transform = renderer.transform,
+                spriteRenderer = renderer,
+                originalLocalPosition = renderer.transform.localPosition,
+                originalLocalRotation = renderer.transform.localRotation,
+                originalFlipX = renderer.flipX,
+                originalFlipY = renderer.flipY
+            });
+        }
+
+        if (carryAnimationParts.Count == 0)
+        {
+            Debug.LogError("Villager prefab has no body-part SpriteRenderers to animate.", this);
+            return false;
+        }
+
+        playerCarryFramePositions = new Vector3[animationSettings.frames.Length][];
+        playerCarryFrameFlipX = new bool[animationSettings.frames.Length][];
+        playerCarryFrameFlipY = new bool[animationSettings.frames.Length][];
+        Vector3[] currentPositions = new Vector3[carryAnimationParts.Count];
+        bool[] currentFlipX = new bool[carryAnimationParts.Count];
+        bool[] currentFlipY = new bool[carryAnimationParts.Count];
+        for (int index = 0; index < carryAnimationParts.Count; index++)
+        {
+            currentFlipX[index] = carryAnimationParts[index].originalFlipX;
+            currentFlipY[index] = carryAnimationParts[index].originalFlipY;
+        }
+
+        for (int frameIndex = 0; frameIndex < animationSettings.frames.Length; frameIndex++)
+        {
+            MonsterAttackFrameRecord frame = animationSettings.frames[frameIndex];
+            if (frame == null || frame.bodyParts == null)
+            {
+                Debug.LogError("Villager carry animation contains an invalid frame.", this);
+                return ClearInvalidCarryAnimation();
+            }
+
+            foreach (MonsterAttackPartRecord part in frame.bodyParts)
+            {
+                if (part != null && part.name == "all"
+                    && !ApplyPlayerCarryAnimationPart(
+                        part,
+                        currentPositions,
+                        currentFlipX,
+                        currentFlipY))
+                {
+                    return ClearInvalidCarryAnimation();
+                }
+            }
+
+            foreach (MonsterAttackPartRecord part in frame.bodyParts)
+            {
+                if (part == null)
+                {
+                    Debug.LogError("Villager carry animation contains a missing body-part entry.", this);
+                    return ClearInvalidCarryAnimation();
+                }
+
+                if (part.name != "all"
+                    && !ApplyPlayerCarryAnimationPart(
+                        part,
+                        currentPositions,
+                        currentFlipX,
+                        currentFlipY))
+                {
+                    return ClearInvalidCarryAnimation();
+                }
+            }
+
+            playerCarryFramePositions[frameIndex] =
+                (Vector3[])currentPositions.Clone();
+            playerCarryFrameFlipX[frameIndex] = (bool[])currentFlipX.Clone();
+            playerCarryFrameFlipY[frameIndex] = (bool[])currentFlipY.Clone();
+        }
+
+        playerCarryAnimationSettings = animationSettings;
+        return true;
+    }
+
+    internal void UpdatePlayerCarryAnimation(float deltaTime)
+    {
+        if (!IsPlayerCarried || playerCarryAnimationSettings == null)
+        {
+            return;
+        }
+
+        int frameCount = playerCarryFramePositions.Length;
+        float frameDuration = playerCarryAnimationSettings.frameDurationSeconds;
+        float cycleDuration = frameCount * frameDuration;
+        playerCarryAnimationElapsed = (playerCarryAnimationElapsed + Mathf.Max(0f, deltaTime))
+            % cycleDuration;
+        float frameProgress = playerCarryAnimationElapsed / frameDuration;
+        int frameIndex = Mathf.Min(Mathf.FloorToInt(frameProgress), frameCount - 1);
+        float interpolation = frameProgress - frameIndex;
+        int nextFrameIndex = (frameIndex + 1) % frameCount;
+        ApplyPlayerCarryAnimationPose(frameIndex, nextFrameIndex, interpolation);
+    }
+
+    private bool ApplyPlayerCarryAnimationPart(
+        MonsterAttackPartRecord part,
+        Vector3[] positions,
+        bool[] flipX,
+        bool[] flipY)
+    {
+        if (part == null)
+        {
+            Debug.LogError("Villager carry animation contains a missing body-part entry.", this);
+            return false;
+        }
+
+        if (part.name == "all")
+        {
+            for (int index = 0; index < carryAnimationParts.Count; index++)
+            {
+                if (part.position != null)
+                {
+                    positions[index] = new Vector3(
+                        part.position.x,
+                        part.position.y,
+                        part.position.z);
+                }
+
+                ApplyPlayerCarryAnimationFlip(part.flipOnAxis, index, flipX, flipY);
+            }
+
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(part.name)
+            || !carryAnimationPartIndices.TryGetValue(part.name, out int partIndex))
+        {
+            Debug.LogError(
+                "Villager carry animation references missing body part '"
+                + (part.name ?? "<null>") + "'.",
+                this);
+            return false;
+        }
+
+        if (part.position != null)
+        {
+            positions[partIndex] = new Vector3(
+                part.position.x,
+                part.position.y,
+                part.position.z);
+        }
+
+        ApplyPlayerCarryAnimationFlip(part.flipOnAxis, partIndex, flipX, flipY);
+        return true;
+    }
+
+    private static void ApplyPlayerCarryAnimationFlip(
+        string flipOnAxis,
+        int index,
+        bool[] flipX,
+        bool[] flipY)
+    {
+        if (flipOnAxis == "x")
+        {
+            flipX[index] = !flipX[index];
+        }
+        else if (flipOnAxis == "y")
+        {
+            flipY[index] = !flipY[index];
+        }
+    }
+
+    private void ApplyPlayerCarryAnimationPose(
+        int frameIndex,
+        int nextFrameIndex,
+        float interpolation)
+    {
+        for (int index = 0; index < carryAnimationParts.Count; index++)
+        {
+            CarryAnimationPartState part = carryAnimationParts[index];
+            Vector3 startPosition = playerCarryFramePositions[frameIndex][index];
+            Vector3 endPosition = playerCarryFramePositions[nextFrameIndex][index];
+            Vector2 positionOffset = Vector2.Lerp(
+                new Vector2(startPosition.x, startPosition.y),
+                new Vector2(endPosition.x, endPosition.y),
+                interpolation);
+            part.transform.localPosition = part.originalLocalPosition
+                + new Vector3(positionOffset.x, positionOffset.y, 0f);
+            float rotationOffset = Mathf.LerpAngle(
+                startPosition.z,
+                endPosition.z,
+                interpolation);
+            part.transform.localRotation = part.originalLocalRotation
+                * Quaternion.Euler(0f, 0f, rotationOffset);
+            part.spriteRenderer.flipX = playerCarryFrameFlipX[frameIndex][index];
+            part.spriteRenderer.flipY = playerCarryFrameFlipY[frameIndex][index];
+        }
+    }
+
+    private bool ClearInvalidCarryAnimation()
+    {
+        carryAnimationParts.Clear();
+        carryAnimationPartIndices.Clear();
+        playerCarryAnimationSettings = null;
+        playerCarryFramePositions = null;
+        playerCarryFrameFlipX = null;
+        playerCarryFrameFlipY = null;
+        return false;
+    }
+
+    private void BeginPlayerCarryAnimation()
+    {
+        playerCarryAnimationElapsed = 0f;
+        if (playerCarryAnimationSettings == null)
+        {
+            return;
+        }
+
+        foreach (CarryAnimationPartState part in carryAnimationParts)
+        {
+            part.originalLocalPosition = part.transform.localPosition;
+            part.originalLocalRotation = part.transform.localRotation;
+            part.originalFlipX = part.spriteRenderer.flipX;
+            part.originalFlipY = part.spriteRenderer.flipY;
+        }
+
+        ApplyPlayerCarryAnimationPose(0, 1, 0f);
+    }
+
+    private void RestorePlayerCarryAnimationPose()
+    {
+        foreach (CarryAnimationPartState part in carryAnimationParts)
+        {
+            part.transform.localPosition = part.originalLocalPosition;
+            part.transform.localRotation = part.originalLocalRotation;
+            part.spriteRenderer.flipX = part.originalFlipX;
+            part.spriteRenderer.flipY = part.originalFlipY;
+        }
+
+        playerCarryAnimationElapsed = 0f;
     }
 
     internal bool HasFailedPathRequestForAction

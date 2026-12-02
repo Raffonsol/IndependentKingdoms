@@ -14,6 +14,8 @@ public class HouseHoverTooltip : HoverTooltip
         new List<StorageTooltipIconEntry>();
     private readonly Dictionary<VillagerItemType, Sprite> itemIconCache =
         new Dictionary<VillagerItemType, Sprite>();
+    private readonly Dictionary<ResourceType, Sprite> resourceIconCache =
+        new Dictionary<ResourceType, Sprite>();
     private bool loggedMissingIconManager;
 
     protected override void Awake()
@@ -70,8 +72,8 @@ public class HouseHoverTooltip : HoverTooltip
         }
 
         details.AppendLine();
-        details.Append("Stored items: ");
-        details.Append(house.StoredItemCount);
+        details.Append("Stored goods: ");
+        details.Append(house.StoredAmount);
         details.Append(" / ");
         details.Append(house.Capacity);
 
@@ -89,6 +91,20 @@ public class HouseHoverTooltip : HoverTooltip
             storedItemRows.Add(new StorageTooltipIconEntry(
                 itemType + ": " + amount,
                 icon));
+            hasStoredItems = true;
+        }
+
+        foreach (ResourceType resourceType in Enum.GetValues(typeof(ResourceType)))
+        {
+            int amount = house.GetStoredResourceAmount(resourceType);
+            if (amount <= 0)
+            {
+                continue;
+            }
+
+            storedItemRows.Add(new StorageTooltipIconEntry(
+                resourceType + ": " + amount,
+                GetResourceIcon(resourceType)));
             hasStoredItems = true;
         }
 
@@ -122,6 +138,31 @@ public class HouseHoverTooltip : HoverTooltip
         {
             icon = uiManager.GetItemIcon(itemType);
             itemIconCache.Add(itemType, icon);
+        }
+
+        return icon;
+    }
+
+    private Sprite GetResourceIcon(ResourceType resourceType)
+    {
+        UIManager uiManager = UIManager.Instance;
+        if (uiManager == null)
+        {
+            if (!loggedMissingIconManager)
+            {
+                Debug.LogError(
+                    "House storage icons require an active UIManager.",
+                    this);
+                loggedMissingIconManager = true;
+            }
+
+            return null;
+        }
+
+        if (!resourceIconCache.TryGetValue(resourceType, out Sprite icon))
+        {
+            icon = uiManager.GetResourceIcon(resourceType);
+            resourceIconCache.Add(resourceType, icon);
         }
 
         return icon;

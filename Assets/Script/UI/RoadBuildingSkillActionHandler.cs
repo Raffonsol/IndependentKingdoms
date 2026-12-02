@@ -7,6 +7,15 @@ public class RoadBuildingSkillActionHandler : SkillActionHandler
         get { return "build_roads"; }
     }
 
+    public override bool IsWorldInteractionActive
+    {
+        get
+        {
+            MapManager mapManager = MapManager.Instance;
+            return mapManager != null && mapManager.IsRoadBuilding;
+        }
+    }
+
     public override void Activate(string skillId)
     {
         MapManager mapManager = MapManager.Instance;
@@ -17,5 +26,14 @@ public class RoadBuildingSkillActionHandler : SkillActionHandler
         }
 
         mapManager.ToggleRoadBuilding(skillId);
+    }
+
+    public override void Cancel()
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager != null && IsWorldInteractionActive)
+        {
+            mapManager.CancelWorldInteraction();
+        }
     }
 }

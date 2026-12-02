@@ -17,12 +17,21 @@ public abstract class SkillActionHandler : MonoBehaviour
         get { return castingCursorHotspot; }
     }
 
+    public virtual bool IsWorldInteractionActive
+    {
+        get { return false; }
+    }
+
     public virtual bool CanActivate(string skillId)
     {
         return true;
     }
 
     public abstract void Activate(string skillId);
+
+    public virtual void Cancel()
+    {
+    }
 
     public virtual bool TryGetManaCost(string skillId, out int manaCost)
     {

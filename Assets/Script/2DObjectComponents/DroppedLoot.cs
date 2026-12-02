@@ -4,7 +4,9 @@ public class DroppedLoot : MonoBehaviour
 {
     private MapManager mapManager;
     private float expiresAt;
+    private float remainingLifetimeWhenCarried;
     private bool isCollected;
+    private bool isPlayerCarried;
 
     public DroppedLootType Type { get; private set; }
     public ResourceType ResourceType { get; private set; }
@@ -13,7 +15,12 @@ public class DroppedLoot : MonoBehaviour
 
     public bool IsAvailable
     {
-        get { return !isCollected && Time.time < expiresAt; }
+        get { return !isCollected && !isPlayerCarried && Time.time < expiresAt; }
+    }
+
+    public bool IsPlayerCarried
+    {
+        get { return isPlayerCarried; }
     }
 
     internal bool Initialize(
@@ -42,6 +49,50 @@ public class DroppedLoot : MonoBehaviour
         ItemType = itemType;
         PreferredCollector = preferredCollector;
         expiresAt = Time.time + lifetimeSeconds;
+        return true;
+    }
+
+    internal bool TryBeginPlayerCarry()
+    {
+        if (!IsAvailable)
+        {
+            return false;
+        }
+
+        remainingLifetimeWhenCarried = Mathf.Max(0f, expiresAt - Time.time);
+        isPlayerCarried = true;
+        return true;
+    }
+
+    internal bool TryEndPlayerCarry(Vector3 position)
+    {
+        if (!isPlayerCarried || isCollected)
+        {
+            return false;
+        }
+
+        transform.position = position;
+        expiresAt = Time.time + remainingLifetimeWhenCarried;
+        remainingLifetimeWhenCarried = 0f;
+        isPlayerCarried = false;
+        return true;
+    }
+
+    internal bool TryConsumeWhilePlayerCarried()
+    {
+        if (!isPlayerCarried || isCollected)
+        {
+            return false;
+        }
+
+        isCollected = true;
+        isPlayerCarried = false;
+        if (mapManager != null)
+        {
+            mapManager.UnregisterDroppedLoot(this);
+        }
+
+        Destroy(gameObject);
         return true;
     }
 
@@ -75,7 +126,7 @@ public class DroppedLoot : MonoBehaviour
 
     private void Update()
     {
-        if (!isCollected && Time.time >= expiresAt)
+        if (!isCollected && !isPlayerCarried && Time.time >= expiresAt)
         {
             if (mapManager != null)
             {
