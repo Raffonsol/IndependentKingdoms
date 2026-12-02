@@ -228,5 +228,15 @@
                 { "x": -0.4, "y": 1, "z": 260 }
             ]
         }
+    },
+    "smiteSettings": {
+        "manaCost": 20,
+        "minimumDamage": 40,
+        "maximumDamage": 100,
+        "areaRadiusCells": 4,
+        "knockbackCells": 2,
+        "animationFrameDurationSeconds": 0.1,
+        "animationScale": 3,
+        "animationSortingOrder": 200
     }
 }

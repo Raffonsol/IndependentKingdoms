@@ -55,6 +55,7 @@ public class GameData
     public VillagerSettings villagerSettings;
     public ResourceSettings resourceSettings;
     public CombatSettings combatSettings;
+    public SmiteSettings smiteSettings;
     public MonsterSpawnSettings monsterSpawnSettings;
     public MonsterDefinition[] monsterDefinitions;
     public ResourceDefinition[] resourceDefinitions;
@@ -464,6 +465,7 @@ public class GameData
             villagerSettings = gameSettings.villagerSettings,
             resourceSettings = gameSettings.resourceSettings,
             combatSettings = gameSettings.combatSettings,
+            smiteSettings = gameSettings.smiteSettings,
             monsterSpawnSettings = monsterData.spawnSettings,
             monsterDefinitions = monsterData.monsters,
             resourceDefinitions = LoadResourceDefinitions(),
@@ -2906,14 +2908,15 @@ public class GameData
                 || jsonSettings.droppedLootSettings == null
                 || jsonSettings.villagerSettings == null
                 || jsonSettings.resourceSettings == null
-                || jsonSettings.combatSettings == null)
+                || jsonSettings.combatSettings == null
+                || jsonSettings.smiteSettings == null)
             {
                 Debug.LogError(
                     "Settings at Resources/" + GameSettingsResourcePath
                     + ".json must include uiSettings, mapSettings with waterGenerationSettings "
                     + "and waterVisualSettings, playerSettings, houseSettings, "
                     + "communityStorageSettings, droppedLootSettings, villagerSettings, "
-                    + "resourceSettings, and combatSettings.");
+                    + "resourceSettings, combatSettings, and smiteSettings.");
                 return new GameSettingsCollection();
             }
 
@@ -3008,6 +3011,24 @@ public class GameData
                 return new GameSettingsCollection();
             }
 
+            SmiteSettings jsonSmiteSettings = jsonSettings.smiteSettings;
+            if (jsonSmiteSettings.manaCost < 0
+                || !IsFiniteNonNegative(jsonSmiteSettings.minimumDamage)
+                || !IsFinitePositive(jsonSmiteSettings.maximumDamage)
+                || jsonSmiteSettings.maximumDamage < jsonSmiteSettings.minimumDamage
+                || !IsFinitePositive(jsonSmiteSettings.areaRadiusCells)
+                || jsonSmiteSettings.knockbackCells < 0
+                || !IsFinitePositive(jsonSmiteSettings.animationFrameDurationSeconds)
+                || !IsFinitePositive(jsonSmiteSettings.animationScale))
+            {
+                Debug.LogError(
+                    "Smite settings must define a non-negative Mana cost and knockback distance, "
+                    + "a finite damage range with a non-negative minimum and a maximum at least "
+                    + "as large as the minimum, and positive area radius, animation frame duration, "
+                    + "and animation scale.");
+                return new GameSettingsCollection();
+            }
+
             GameSettingsCollection settings = new GameSettingsCollection
             {
                 uiSettings = jsonSettings.uiSettings,
@@ -3050,7 +3071,8 @@ public class GameData
                 },
                 villagerSettings = jsonSettings.villagerSettings,
                 resourceSettings = jsonSettings.resourceSettings,
-                combatSettings = jsonSettings.combatSettings
+                combatSettings = jsonSettings.combatSettings,
+                smiteSettings = jsonSmiteSettings
             };
 
             if (settings.villagerSettings.villagerScaleSettings == null

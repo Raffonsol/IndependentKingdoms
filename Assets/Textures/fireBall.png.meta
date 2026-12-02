@@ -1,0 +1,516 @@
+fileFormatVersion: 2
+guid: c15064205d34cc1419ffdd9f441194ec
+TextureImporter:
+  internalIDToNameTable:
+  - first:
+      213: 4404682609424559887
+    second: fireBall_0
+  - first:
+      213: -3787352033217031075
+    second: fireBall_1
+  - first:
+      213: -550635457929046388
+    second: fireBall_2
+  - first:
+      213: -8673932453343063109
+    second: fireBall_3
+  - first:
+      213: 8001726373448464045
+    second: fireBall_4
+  - first:
+      213: -8534977270669786788
+    second: fireBall_5
+  - first:
+      213: 6709398698129480470
+    second: fireBall_6
+  - first:
+      213: -4782855105803265414
+    second: fireBall_7
+  - first:
+      213: 7295987843740446774
+    second: fireBall_8
+  - first:
+      213: -7850837986909306365
+    second: fireBall_9
+  - first:
+      213: -8780008031367181796
+    second: fireBall_10
+  - first:
+      213: 6473140819747288311
+    second: fireBall_11
+  - first:
+      213: -1203726115701014426
+    second: fireBall_12
+  - first:
+      213: 1336798887638316250
+    second: fireBall_13
+  - first:
+      213: 394211712337294524
+    second: fireBall_14
+  - first:
+      213: 6379221274072466018
+    second: fireBall_15
+  - first:
+      213: -1129909073312683302
+    second: fireBall_16
+  - first:
+      213: -1009635290119197526
+    second: fireBall_17
+  - first:
+      213: 3706074180931655891
+    second: fireBall_18
+  - first:
+      213: 7503908853756678138
+    second: fireBall_19
+  - first:
+      213: -2501840884507395553
+    second: fireBall_20
+  - first:
+      213: 30867552399447407
+    second: fireBall_21
+  - first:
+      213: -5656117136621139330
+    second: fireBall_22
+  - first:
+      213: -3381202438019976357
+    second: fireBall_23
+  - first:
+      213: -1282704893365022915
+    second: fireBall_24
+  - first:
+      213: 7831537465311612333
+    second: fireBall_25
+  - first:
+      213: -2628628418566730741
+    second: fireBall_26
+  - first:
+      213: -8534312697701317255
+    second: fireBall_27
+  - first:
+      213: -8828145944251335834
+    second: fireBall_28
+  - first:
+      213: -6682365017143603161
+    second: fireBall_29
+  - first:
+      213: -4479432669043623905
+    second: fireBall_30
+  - first:
+      213: -3275104368799249959
+    second: fireBall_31
+  - first:
+      213: 1867817385256550309
+    second: fireBall_32
+  - first:
+      213: -4751170349323094403
+    second: fireBall_33
+  - first:
+      213: 8610639466040963925
+    second: fireBall_34
+  - first:
+      213: -3236672110754866183
+    second: fireBall_35
+  - first:
+      213: 1457638055869128506
+    second: fireBall_36
+  - first:
+      213: 3953126289887423979
+    second: fireBall_37
+  - first:
+      213: -2765534564072633296
+    second: fireBall_38
+  - first:
+      213: 1868394630415815339
+    second: fireBall_39
+  - first:
+      213: -3760102063714395362
+    second: fireBall_40
+  - first:
+      213: -3146457693481787014
+    second: fireBall_41
+  - first:
+      213: 3695953287270209972
+    second: fireBall_42
+  - first:
+      213: -7919162500263714625
+    second: fireBall_43
+  - first:
+      213: -7365018424488914975
+    second: fireBall_44
+  - first:
+      213: 4033634318841463367
+    second: fireBall_45
+  - first:
+      213: -7964678177109895701
+    second: fireBall_46
+  - first:
+      213: 3331440874562169566
+    second: fireBall_47
+  - first:
+      213: 775835775455898317
+    second: fireBall_48
+  - first:
+      213: 6796734751345769593
+    second: fireBall_49
+  - first:
+      213: 8752279050859976911
+    second: fireBall_50
+  - first:
+      213: -7447995061471989942
+    second: fireBall_51
+  externalObjects: {}
+  serializedVersion: 13
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 0
+    sRGBTexture: 1
+    linearTexture: 0
+    fadeOut: 0
+    borderMipMap: 0
+    mipMapsPreserveCoverage: 0
+    alphaTestReferenceValue: 0.5
+    mipMapFadeDistanceStart: 1
+    mipMapFadeDistanceEnd: 3
+  bumpmap:
+    convertToNormalMap: 0
+    externalNormalMap: 0
+    heightScale: 0.25
+    normalMapFilter: 0
+    flipGreenChannel: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  streamingMipmapsPriority: 0
+  vTOnly: 0
+  ignoreMipmapLimit: 0
+  grayScaleToAlpha: 0
+  generateCubemap: 6
+  cubemapConvolution: 0
+  seamlessCubemap: 0
+  textureFormat: 1
+  maxTextureSize: 2048
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 1
+    aniso: 1
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+    wrapW: 1
+  nPOTScale: 0
+  lightmap: 0
+  compressionQuality: 50
+  spriteMode: 2
+  spriteExtrude: 1
+  spriteMeshType: 1
+  alignment: 0
+  spritePivot: {x: 0.5, y: 0.5}
+  spritePixelsToUnits: 100
+  spriteBorder: {x: 0, y: 0, z: 0, w: 0}
+  spriteGenerateFallbackPhysicsShape: 1
+  alphaUsage: 1
+  alphaIsTransparency: 1
+  spriteTessellationMethod: 0
+  spriteTessellationDetail: -1
+  spriteGeometrySubdivision: -1
+  textureType: 8
+  textureShape: 1
+  singleChannelComponent: 0
+  flipbookRows: 1
+  flipbookColumns: 1
+  maxTextureSizeSet: 0
+  compressionQualitySet: 0
+  textureFormatSet: 0
+  ignorePngGamma: 0
+  applyGammaDecoding: 0
+  swizzle: 50462976
+  cookieLightType: 0
+  platformSettings:
+  - serializedVersion: 4
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Standalone
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: WebGL
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  spriteSheet:
+    serializedVersion: 2
+    sprites:
+    - serializedVersion: 2
+      name: fireBall_0
+      rect:
+        serializedVersion: 2
+        x: 116
+        y: 115
+        width: 42
+        height: 66
+      alignment: 9
+      pivot: {x: 0.5736916, y: 0.6927879}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: f0f671b0f73902d30800000000000000
+      internalID: 4404682609424559887
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: fireBall_1
+      rect:
+        serializedVersion: 2
+        x: 20
+        y: 114
+        width: 65
+        height: 61
+      alignment: 9
+      pivot: {x: 0.5529067, y: 0.61838895}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: d54debc546f907bc0800000000000000
+      internalID: -3787352033217031075
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: fireBall_2
+      rect:
+        serializedVersion: 2
+        x: 110
+        y: 202
+        width: 67
+        height: 59
+      alignment: 9
+      pivot: {x: 0.57185817, y: 0.58743}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: c869769e7ffbb58f0800000000000000
+      internalID: -550635457929046388
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: fireBall_3
+      rect:
+        serializedVersion: 2
+        x: 12
+        y: 199
+        width: 72
+        height: 62
+      alignment: 9
+      pivot: {x: 0.55731547, y: 0.5221865}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: bb311c0e36000a780800000000000000
+      internalID: -8673932453343063109
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: fireBall_4
+      rect:
+        serializedVersion: 2
+        x: 100
+        y: 280
+        width: 85
+        height: 94
+      alignment: 9
+      pivot: {x: 0.5728245, y: 0.5402426}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: da6354fddb7db0f60800000000000000
+      internalID: 8001726373448464045
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: fireBall_5
+      rect:
+        serializedVersion: 2
+        x: 20
+        y: 401
+        width: 96
+        height: 101
+      alignment: 9
+      pivot: {x: 0.5427828, y: 0.5542195}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: c51c1bf746bad8980800000000000000
+      internalID: -8534977270669786788
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: fireBall_50
+      rect:
+        serializedVersion: 2
+        x: 41
+        y: 9
+        width: 42
+        height: 73
+      alignment: 9
+      pivot: {x: 0.5491277, y: 0.7214099}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: fc81a99dc67567970800000000000000
+      internalID: 8752279050859976911
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: fireBall_51
+      rect:
+        serializedVersion: 2
+        x: 132
+        y: 4
+        width: 42
+        height: 73
+      alignment: 9
+      pivot: {x: 0.50000036, y: 0.72141004}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: a4f2918e3f763a890800000000000000
+      internalID: -7447995061471989942
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    outline: []
+    customData: 
+    physicsShape: []
+    bones: []
+    spriteID: c326550bf953bdd438f5bb2d90d9b9de
+    internalID: 0
+    vertices: []
+    indices: 
+    edges: []
+    weights: []
+    secondaryTextures: []
+    spriteCustomMetadata:
+      entries: []
+    nameFileIdTable:
+      fireBall_0: 4404682609424559887
+      fireBall_1: -3787352033217031075
+      fireBall_10: -8780008031367181796
+      fireBall_11: 6473140819747288311
+      fireBall_12: -1203726115701014426
+      fireBall_13: 1336798887638316250
+      fireBall_14: 394211712337294524
+      fireBall_15: 6379221274072466018
+      fireBall_16: -1129909073312683302
+      fireBall_17: -1009635290119197526
+      fireBall_18: 3706074180931655891
+      fireBall_19: 7503908853756678138
+      fireBall_2: -550635457929046388
+      fireBall_20: -2501840884507395553
+      fireBall_21: 30867552399447407
+      fireBall_22: -5656117136621139330
+      fireBall_23: -3381202438019976357
+      fireBall_24: -1282704893365022915
+      fireBall_25: 7831537465311612333
+      fireBall_26: -2628628418566730741
+      fireBall_27: -8534312697701317255
+      fireBall_28: -8828145944251335834
+      fireBall_29: -6682365017143603161
+      fireBall_3: -8673932453343063109
+      fireBall_30: -4479432669043623905
+      fireBall_31: -3275104368799249959
+      fireBall_32: 1867817385256550309
+      fireBall_33: -4751170349323094403
+      fireBall_34: 8610639466040963925
+      fireBall_35: -3236672110754866183
+      fireBall_36: 1457638055869128506
+      fireBall_37: 3953126289887423979
+      fireBall_38: -2765534564072633296
+      fireBall_39: 1868394630415815339
+      fireBall_4: 8001726373448464045
+      fireBall_40: -3760102063714395362
+      fireBall_41: -3146457693481787014
+      fireBall_42: 3695953287270209972
+      fireBall_43: -7919162500263714625
+      fireBall_44: -7365018424488914975
+      fireBall_45: 4033634318841463367
+      fireBall_46: -7964678177109895701
+      fireBall_47: 3331440874562169566
+      fireBall_48: 775835775455898317
+      fireBall_49: 6796734751345769593
+      fireBall_5: -8534977270669786788
+      fireBall_50: 8752279050859976911
+      fireBall_51: -7447995061471989942
+      fireBall_6: 6709398698129480470
+      fireBall_7: -4782855105803265414
+      fireBall_8: 7295987843740446774
+      fireBall_9: -7850837986909306365
+  mipmapLimitGroupName: 
+  pSDRemoveMatte: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

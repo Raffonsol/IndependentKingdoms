@@ -410,6 +410,18 @@
         {"type": "LastPart","value": "a",
             "worksForMen": false,"worksForWomen": true
         },
+        {"type": "LastPart","value": "mi",
+            "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "LastPart","value": "ma",
+            "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "LastPart","value": "me",
+            "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "LastPart","value": "mi",
+            "worksForMen": false,"worksForWomen": true
+        },
         {"type": "FirstPart","value": "Dori",
             "worksForMen": true,"worksForWomen": true
         },
@@ -422,10 +434,22 @@
         {"type": "FirstPart","value": "Mari",
             "worksForMen": false,"worksForWomen": true
         },
+        {"type": "FirstPart","value": "Harou",
+            "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "FirstPart","value": "Koro",
+            "worksForMen": false,"worksForWomen": true
+        },
          {"type": "FirstPart","value": "Neth",
             "worksForMen": true,"worksForWomen": false
         },
+        {"type": "FirstPart","value": "Nek",
+            "worksForMen": true,"worksForWomen": false
+        },
         {"type": "LastPart","value": "para",
+            "worksForMen": true,"worksForWomen": true
+        },
+        {"type": "LastPart","value": "tara",
             "worksForMen": true,"worksForWomen": true
         },
         {"type": "FirstPart","value": "Ai",

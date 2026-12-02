@@ -133,6 +133,7 @@ GameObject:
   - component: {fileID: 16718508}
   - component: {fileID: 16718509}
   - component: {fileID: 16718510}
+  - component: {fileID: 16718511}
   m_Layer: 0
   m_Name: UI
   m_TagString: Untagged
@@ -208,6 +209,7 @@ MonoBehaviour:
   - {fileID: 2948685488939631600, guid: 47a9fadcdee13764f818f9365e544f6d, type: 3}
   - {fileID: 4803081123936338435, guid: e6143bf695aae254995cb40b26dbe3c9, type: 3}
   - {fileID: -4634583550534251188, guid: 47a9fadcdee13764f818f9365e544f6d, type: 3}
+  - {fileID: -2248006719980056664, guid: 47a9fadcdee13764f818f9365e544f6d, type: 3}
   defaultCursorImage: {fileID: 2800000, guid: c2ac49dea58d8fc43a5ca3c5368cc5be, type: 3}
   roadEndpointPrefab: {fileID: 4726614355224352886, guid: db5709a2e7025584faef6d9ec1d61171, type: 3}
   roadPreviewPrefab: {fileID: -4482451744762148520, guid: 1ec9c2ebad1c0004fb91ec2410c3c082, type: 3}
@@ -221,6 +223,7 @@ MonoBehaviour:
   - {fileID: 16718508}
   - {fileID: 16718509}
   - {fileID: 16718510}
+  - {fileID: 16718511}
   showDebugGrid: 0
   debugGridColor: {r: 0.1, g: 0.85, b: 1, a: 0.55}
   debugOccupiedCellFillColor: {r: 1, g: 0.2, b: 0.1, a: 0.3}
@@ -284,6 +287,26 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PickUpSkillActionHandler
   castingCursorImage: {fileID: 2800000, guid: f12ec65ac65a7ee44b24b29d38c0f519, type: 3}
   castingCursorHotspot: {x: 0, y: 0}
+--- !u!114 &16718511
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 16718504}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 610cde78f6c94f4d8e6e44c5a4ec78d2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SmiteSkillActionHandler
+  castingCursorImage: {fileID: 2800000, guid: f12ec65ac65a7ee44b24b29d38c0f519, type: 3}
+  castingCursorHotspot: {x: 0, y: 0}
+  animationFrames:
+  - {fileID: -3787352033217031075, guid: c15064205d34cc1419ffdd9f441194ec, type: 3}
+  - {fileID: -550635457929046388, guid: c15064205d34cc1419ffdd9f441194ec, type: 3}
+  - {fileID: -8673932453343063109, guid: c15064205d34cc1419ffdd9f441194ec, type: 3}
+  - {fileID: 8001726373448464045, guid: c15064205d34cc1419ffdd9f441194ec, type: 3}
+  - {fileID: -8534977270669786788, guid: c15064205d34cc1419ffdd9f441194ec, type: 3}
 --- !u!1 &117535586
 GameObject:
   m_ObjectHideFlags: 0

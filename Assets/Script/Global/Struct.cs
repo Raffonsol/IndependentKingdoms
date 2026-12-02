@@ -535,6 +535,7 @@ public class GameSettingsJsonCollection
     public VillagerSettings villagerSettings;
     public ResourceSettings resourceSettings;
     public CombatSettings combatSettings;
+    public SmiteSettings smiteSettings;
 }
 
 [Serializable]
@@ -703,6 +704,19 @@ public class CombatSettings
 }
 
 [Serializable]
+public class SmiteSettings
+{
+    public int manaCost = 20;
+    public float minimumDamage = 40f;
+    public float maximumDamage = 50f;
+    public float areaRadiusCells = 2f;
+    public int knockbackCells = 2;
+    public float animationFrameDurationSeconds = 0.1f;
+    public float animationScale = 2f;
+    public int animationSortingOrder = 200;
+}
+
+[Serializable]
 public class GameSettingsCollection
 {
     public UISettings uiSettings = new UISettings();
@@ -714,6 +728,7 @@ public class GameSettingsCollection
     public VillagerSettings villagerSettings = new VillagerSettings();
     public ResourceSettings resourceSettings = new ResourceSettings();
     public CombatSettings combatSettings = new CombatSettings();
+    public SmiteSettings smiteSettings = new SmiteSettings();
 }
 
 [Serializable]

@@ -1162,15 +1162,6 @@ public abstract class Combatant : Mover
 
     private void BeginKnockback(Combatant attacker, int distanceInCells)
     {
-        MapManager mapManager = MapManager.Instance;
-        GameData gameData = GameData.Instance;
-        float gridCellSize = mapManager != null ? mapManager.GridCellSize : 0f;
-        if (mapManager == null || gridCellSize <= 0f)
-        {
-            Debug.LogError("Knockback requires an active MapManager with a valid grid.", this);
-            return;
-        }
-
         Vector2 direction = (Vector2)transform.position - (Vector2)attacker.transform.position;
         if (direction.sqrMagnitude <= 0.000001f)
         {
@@ -1180,6 +1171,41 @@ public abstract class Combatant : Mover
             {
                 direction = Vector2.right;
             }
+        }
+
+        BeginKnockback(direction, distanceInCells);
+    }
+
+    public void ApplyKnockbackFrom(Vector3 sourcePosition, int distanceInCells)
+    {
+        if (!IsAlive || distanceInCells <= 0)
+        {
+            return;
+        }
+
+        Vector2 direction = (Vector2)transform.position - (Vector2)sourcePosition;
+        if (direction.sqrMagnitude <= 0.000001f)
+        {
+            direction = Vector2.up;
+        }
+
+        BeginKnockback(direction, distanceInCells);
+    }
+
+    private void BeginKnockback(Vector2 direction, int distanceInCells)
+    {
+        if (distanceInCells <= 0)
+        {
+            return;
+        }
+
+        MapManager mapManager = MapManager.Instance;
+        GameData gameData = GameData.Instance;
+        float gridCellSize = mapManager != null ? mapManager.GridCellSize : 0f;
+        if (mapManager == null || gridCellSize <= 0f)
+        {
+            Debug.LogError("Knockback requires an active MapManager with a valid grid.", this);
+            return;
         }
 
         direction.Normalize();

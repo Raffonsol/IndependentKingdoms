@@ -23,6 +23,14 @@
             "actionId": "pick_up",
             "iconIndex": 2,
             "showManaCost": false
+        },
+        {
+            "id": "smite",
+            "name": "Smite",
+            "description": "Strike a target area to damage and knock back nearby monsters. Villagers are unaffected.",
+            "actionId": "smite",
+            "iconIndex": 3,
+            "showManaCost": true
         }
     ]
 }
