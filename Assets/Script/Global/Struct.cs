@@ -536,6 +536,7 @@ public class GameSettingsJsonCollection
     public ResourceSettings resourceSettings;
     public CombatSettings combatSettings;
     public SmiteSettings smiteSettings;
+    public HaulerSettings haulerSettings;
 }
 
 [Serializable]
@@ -717,6 +718,13 @@ public class SmiteSettings
 }
 
 [Serializable]
+public class HaulerSettings
+{
+    public int foodUnitsPerBatchStep = 10;
+    public float searchRetrySeconds = 1f;
+}
+
+[Serializable]
 public class GameSettingsCollection
 {
     public UISettings uiSettings = new UISettings();
@@ -729,6 +737,7 @@ public class GameSettingsCollection
     public ResourceSettings resourceSettings = new ResourceSettings();
     public CombatSettings combatSettings = new CombatSettings();
     public SmiteSettings smiteSettings = new SmiteSettings();
+    public HaulerSettings haulerSettings = new HaulerSettings();
 }
 
 [Serializable]
@@ -929,18 +938,30 @@ public enum JobType
     Miner,
     Lumberjack,
     Hunter,
-    Blacksmith,
+    Woodwright,
     Tailor,
     Alchemist,
     Soldier,
-    Mage
+    Mage,
+    Hauler,
+    Blacksmith,
+    Tinker,
+    Merchant
 }
 
 public enum JobWorkType
 {
     FieldGathering,
     Production,
-    Combat
+    Combat,
+    Hauling
+}
+
+public enum HaulerTaskType
+{
+    None,
+    Food,
+    Items
 }
 
 [Serializable]
@@ -1137,6 +1158,10 @@ public enum ResourceType
     Cloth,
     Gems,
     Herbs,
+    Copper,
+    Tin,
+    Bronze,
+    
     // Add more resources as needed
 
 }

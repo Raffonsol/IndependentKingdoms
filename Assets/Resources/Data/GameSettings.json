@@ -238,5 +238,9 @@
         "animationFrameDurationSeconds": 0.1,
         "animationScale": 3,
         "animationSortingOrder": 200
+    },
+    "haulerSettings": {
+        "foodUnitsPerBatchStep": 10,
+        "searchRetrySeconds": 1
     }
 }

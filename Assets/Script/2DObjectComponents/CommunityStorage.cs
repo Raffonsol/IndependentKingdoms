@@ -174,6 +174,30 @@ public class CommunityStorage : MonoBehaviour
         return true;
     }
 
+    public bool TryWithdrawItem(
+        VillagerItemType itemType,
+        int requestedAmount,
+        out int withdrawnAmount)
+    {
+        withdrawnAmount = 0;
+        if (!IsInitialized
+            || !Enum.IsDefined(typeof(VillagerItemType), itemType)
+            || requestedAmount <= 0)
+        {
+            return false;
+        }
+
+        int index = Convert.ToInt32(itemType);
+        if (index < 0 || index >= itemAmounts.Length)
+        {
+            return false;
+        }
+
+        withdrawnAmount = Mathf.Min(requestedAmount, itemAmounts[index]);
+        itemAmounts[index] -= withdrawnAmount;
+        return withdrawnAmount > 0;
+    }
+
     public bool TryWithdraw(ResourceType resourceType, int requestedAmount, out int withdrawnAmount)
     {
         withdrawnAmount = 0;

@@ -17,6 +17,7 @@ public class Villager : Combatant
     private enum FoodSeekingStage
     {
         CheckInventory,
+        CheckHouse,
         CheckCommunityStorage,
         Foraging
     }
@@ -28,7 +29,8 @@ public class Villager : Combatant
         Food,
         HouseMaterials,
         WorkplaceMaterials,
-        JobInputs
+        JobInputs,
+        JobItem
     }
 
     public const float MaximumHunger = 100f;
@@ -259,6 +261,7 @@ public class Villager : Combatant
     private CommunityStorage storageTripTarget;
     private HouseConstructionSite helpingConstructionSite;
     private ResourceType storageTripResourceType;
+    private VillagerItemType storageTripItemType;
     private int storageTripRequestedAmount;
     private bool storageTripMadeProgress;
     private bool isIdlingWithoutHome;
@@ -313,6 +316,22 @@ public class Villager : Combatant
         IsPlayerCarried = true;
         BeginPlayerCarryAnimation();
         enabled = false;
+        return true;
+    }
+
+    private bool TryConsumeHouseStoredFood()
+    {
+        HouseWorkplace home = HomeHouseObject != null
+            ? HomeHouseObject.GetComponent<HouseWorkplace>()
+            : null;
+        if (home == null
+            || !home.TryWithdrawStoredResource(ResourceType.Food, 1, out int withdrawnAmount)
+            || withdrawnAmount != 1)
+        {
+            return false;
+        }
+
+        Hunger = Mathf.Max(0f, Hunger - settings.hungerRestoredPerFoodUnit);
         return true;
     }
 
@@ -566,6 +585,14 @@ public class Villager : Combatant
         return jobController != null
             ? jobController.CaptureJobInputStock()
             : new GameSaveAmount[0];
+    }
+
+    internal void CaptureHaulerState(GameSaveVillager savedVillager)
+    {
+        if (jobController != null)
+        {
+            jobController.CaptureHaulerState(savedVillager);
+        }
     }
 
     internal GameObject JobWorkplaceHouse
@@ -1640,6 +1667,18 @@ public class Villager : Combatant
         return true;
     }
 
+    internal bool MoveToPosition(Vector3 targetPosition, float arrivalDistance)
+    {
+        if (Vector2.Distance(transform.position, targetPosition) > arrivalDistance)
+        {
+            MoveTo(targetPosition, arrivalDistance);
+            return false;
+        }
+
+        StopMoving();
+        return true;
+    }
+
     internal bool MoveToHomeAnnexWorkPosition(
         MapManager mapManager,
         HousePlotRecord plot,
@@ -2381,6 +2420,27 @@ public class Villager : Combatant
                     }
                 }
 
+                foodSeekingStage = FoodSeekingStage.CheckHouse;
+                break;
+            case FoodSeekingStage.CheckHouse:
+                if (TryConsumeHouseStoredFood())
+                {
+                    if (ShouldFinishFoodSeeking())
+                    {
+                        FinishFoodSeeking();
+                        return;
+                    }
+
+                    HouseWorkplace home = HomeHouseObject != null
+                        ? HomeHouseObject.GetComponent<HouseWorkplace>()
+                        : null;
+                    if (home != null
+                        && home.GetStoredResourceAmount(ResourceType.Food) > 0)
+                    {
+                        break;
+                    }
+                }
+
                 foodSeekingStage = FoodSeekingStage.CheckCommunityStorage;
                 break;
             case FoodSeekingStage.CheckCommunityStorage:
@@ -2515,6 +2575,27 @@ public class Villager : Combatant
         return true;
     }
 
+    internal bool TryBeginCommunityStorageItemWithdrawal(VillagerItemType itemType)
+    {
+        if (!System.Enum.IsDefined(typeof(VillagerItemType), itemType)
+            || Time.time < nextCommunityStorageAttemptTime
+            || storageTripPurpose != StorageTripPurpose.None
+            || storageSelector == null
+            || !storageSelector.TrySelectStorageForItemWithdrawal(
+                itemType,
+                out storageTripTarget))
+        {
+            return false;
+        }
+
+        storageTripPurpose = StorageTripPurpose.JobItem;
+        storageTripItemType = itemType;
+        storageTripRequestedAmount = 1;
+        storageTripMadeProgress = false;
+        EnterBehavior(VillagerBehaviorMode.LoadingToStorage, settings.idleBehaviorDuration);
+        return true;
+    }
+
     private void UpdateCommunityStorageTrip()
     {
         MapManager mapManager = MapManager.Instance;
@@ -2599,6 +2680,47 @@ public class Villager : Combatant
             return;
         }
 
+        if (completedPurpose == StorageTripPurpose.JobItem)
+        {
+            if (mapManager.TryWithdrawCommunityStorageItem(
+                    storageTripTarget,
+                    storageTripItemType,
+                    storageTripRequestedAmount,
+                    out int withdrawnItemAmount))
+            {
+                if (!AddInventoryItem(storageTripItemType, withdrawnItemAmount))
+                {
+                    Debug.LogError(
+                        "Could not add a community-stored item to the villager's inventory.",
+                        this);
+                    if (!mapManager.TryDepositCommunityStorageItem(
+                            storageTripTarget,
+                            storageTripItemType,
+                            withdrawnItemAmount))
+                    {
+                        Debug.LogError(
+                            "Could not restore a community-stored item after inventory transfer failed.",
+                            storageTripTarget);
+                    }
+                    FinishCommunityStorageTrip(storageTripMadeProgress);
+                    return;
+                }
+
+                storageTripMadeProgress = true;
+                FinishCommunityStorageTrip(true);
+                return;
+            }
+
+            storageTripTarget = null;
+            if (TrySelectStorageTripTarget(mapManager))
+            {
+                return;
+            }
+
+            FinishCommunityStorageTrip(storageTripMadeProgress);
+            return;
+        }
+
         if (mapManager.TryWithdrawCommunityStorage(
                 storageTripTarget,
                 storageTripResourceType,
@@ -2660,8 +2782,13 @@ public class Villager : Combatant
             return false;
         }
 
-        return storageTripPurpose == StorageTripPurpose.Deposit
-            ? storageTripTarget.GetDepositAmount(resourceInventory) > 0
+        if (storageTripPurpose == StorageTripPurpose.Deposit)
+        {
+            return storageTripTarget.GetDepositAmount(resourceInventory) > 0;
+        }
+
+        return storageTripPurpose == StorageTripPurpose.JobItem
+            ? storageTripTarget.GetItemAmount(storageTripItemType) > 0
             : storageTripTarget.GetAmount(storageTripResourceType) > 0;
     }
 
@@ -2681,6 +2808,13 @@ public class Villager : Combatant
                     this,
                     communityStorageSettings.dimensions,
                     out storageTripTarget);
+        }
+
+        if (storageTripPurpose == StorageTripPurpose.JobItem)
+        {
+            return storageSelector.TrySelectStorageForItemWithdrawal(
+                storageTripItemType,
+                out storageTripTarget);
         }
 
         return storageSelector.TrySelectStorageForWithdrawal(
@@ -2719,7 +2853,8 @@ public class Villager : Combatant
         }
 
         if (completedPurpose == StorageTripPurpose.WorkplaceMaterials
-            || completedPurpose == StorageTripPurpose.JobInputs)
+            || completedPurpose == StorageTripPurpose.JobInputs
+            || completedPurpose == StorageTripPurpose.JobItem)
         {
             EnterBehavior(VillagerBehaviorMode.Work, settings.idleBehaviorDuration);
             return;

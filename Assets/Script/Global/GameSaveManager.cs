@@ -42,6 +42,10 @@ public class GameSaveVillager
     public float constructionHammerTimer;
     public string jobType;
     public GameSaveAmount[] jobInputStock;
+    public string haulerLastTaskType;
+    public int haulerCarriedFoodAmount;
+    public string haulerCarriedItemType;
+    public int haulerCarriedItemAmount;
     public bool hasJobProductionProgress;
     public string jobProductionItemType;
     public float jobProductionProgressSeconds;
@@ -1380,6 +1384,8 @@ public static class GameSaveManager
             jobType = villager.JobAssignment.ToString(),
             jobWorkplaceStage = "None",
             jobInputStock = villager.CaptureJobInputStock(),
+            haulerLastTaskType = string.Empty,
+            haulerCarriedItemType = string.Empty,
             jobProductionItemType = string.Empty,
             equippedItem = villager.EquippedItem.HasValue
                 ? villager.EquippedItem.Value.ToString()
@@ -1387,6 +1393,7 @@ public static class GameSaveManager
             itemInventory = CaptureItemInventory(villager.Inventory),
             resourceInventory = CaptureResourceInventory(villager.ResourceInventory)
         };
+        villager.CaptureHaulerState(savedVillager);
 
         HousePlotRecord homePlot = villager.HomeHousePlot;
         if (homePlot != null)
@@ -2030,6 +2037,20 @@ public static class GameSaveManager
                 || !IsValidAmountArray(villager.itemInventory, typeof(VillagerItemType))
                 || !IsValidAmountArray(villager.resourceInventory, typeof(ResourceType))
                 || !IsValidJobInputStock(villager.jobInputStock)
+                || villager.haulerCarriedFoodAmount < 0
+                || villager.haulerCarriedItemAmount < 0
+                || (villager.haulerCarriedFoodAmount > 0
+                    && villager.haulerCarriedItemAmount > 0)
+                || (villager.haulerCarriedItemAmount > 0
+                    && (!Enum.TryParse(
+                            villager.haulerCarriedItemType,
+                            out VillagerItemType haulerItemType)
+                        || !Enum.IsDefined(typeof(VillagerItemType), haulerItemType)))
+                || (!string.IsNullOrEmpty(villager.haulerLastTaskType)
+                    && (!Enum.TryParse(
+                            villager.haulerLastTaskType,
+                            out HaulerTaskType haulerLastTaskType)
+                        || !Enum.IsDefined(typeof(HaulerTaskType), haulerLastTaskType)))
                 || !IsFiniteNonnegative(villager.constructionProgressSeconds)
                 || !IsFiniteNonnegative(villager.constructionHammerTimer)
                 || villager.health <= 0f
@@ -2045,6 +2066,9 @@ public static class GameSaveManager
                 || float.IsInfinity(villager.fatigue)
                 || !Enum.TryParse(villager.jobType, out JobType jobType)
                 || !Enum.IsDefined(typeof(JobType), jobType)
+                || ((villager.haulerCarriedFoodAmount > 0
+                        || villager.haulerCarriedItemAmount > 0)
+                    && jobType == JobType.None)
                 || (jobType != JobType.None
                     && !gameData.CanAssignJob(jobType, out _))
                 || !Enum.TryParse(villager.housingState, out VillagerHousingState housingState)

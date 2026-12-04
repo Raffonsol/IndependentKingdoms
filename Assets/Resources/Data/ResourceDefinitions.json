@@ -49,6 +49,21 @@
             "type": "Herbs",
             "iconIndex": 9,
             "isCommunityStorageResource": true
+         },
+         {
+            "type": "Copper",
+            "iconIndex": 10,
+            "isCommunityStorageResource": true
+         },
+         {
+            "type": "Tin",
+            "iconIndex": 11,
+            "isCommunityStorageResource": true
+         },
+         {
+            "type": "Bronze",
+            "iconIndex": 12,
+            "isCommunityStorageResource": true
          }
     ]
 }

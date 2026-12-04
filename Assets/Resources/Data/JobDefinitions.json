@@ -23,7 +23,7 @@
             }
         },
         {
-            "jobType": "Blacksmith",
+            "jobType": "Woodwright",
             "workType": "Production",
             "needsAnnex": true,
             "productionRecipes": [
@@ -104,6 +104,11 @@
                     { "x": -0.4, "y": 1, "z": 260 }
                 ]
             }
+        },
+        {
+            "jobType": "Hauler",
+            "workType": "Hauling",
+            "needsAnnex": false
         }
     ]
 }

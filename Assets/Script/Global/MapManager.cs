@@ -3439,6 +3439,25 @@ public class MapManager : MonoBehaviour
         return total;
     }
 
+    public int GetCommunityStorageItemAmount(VillagerItemType itemType)
+    {
+        if (!Enum.IsDefined(typeof(VillagerItemType), itemType))
+        {
+            return 0;
+        }
+
+        int total = 0;
+        foreach (CommunityStorage storage in communityStorages)
+        {
+            if (storage != null)
+            {
+                total += storage.GetItemAmount(itemType);
+            }
+        }
+
+        return total;
+    }
+
     private static int GetHouseStoredItemAmount(
         GameObject houseObject,
         VillagerItemType itemType,
@@ -3657,6 +3676,19 @@ public class MapManager : MonoBehaviour
         return storage != null
             && communityStorages.Contains(storage)
             && storage.TryDepositItem(itemType, amount);
+    }
+
+    public bool TryWithdrawCommunityStorageItem(
+        CommunityStorage storage,
+        VillagerItemType itemType,
+        int requestedAmount,
+        out int withdrawnAmount)
+    {
+        withdrawnAmount = 0;
+        return storage != null
+            && communityStorages.Contains(storage)
+            && requestedAmount > 0
+            && storage.TryWithdrawItem(itemType, requestedAmount, out withdrawnAmount);
     }
 
     public bool TryWithdrawCommunityStorage(

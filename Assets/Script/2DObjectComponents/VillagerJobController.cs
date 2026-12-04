@@ -3,6 +3,23 @@ using UnityEngine;
 
 public class VillagerJobController : MonoBehaviour
 {
+    private sealed class HaulerFoodPlan
+    {
+        public CommunityStorage source;
+        public HouseWorkplace destination;
+        public HousePlotRecord destinationPlot;
+        public float priority;
+    }
+
+    private sealed class HaulerItemPlan
+    {
+        public HouseWorkplace source;
+        public HousePlotRecord sourcePlot;
+        public VillagerItemType itemType;
+        public CommunityStorage destination;
+        public float priority;
+    }
+
     internal enum WorkplaceStage
     {
         None,
@@ -18,6 +35,7 @@ public class VillagerJobController : MonoBehaviour
     private VillagerSettings settings;
     private ResourceSettings resourceSettings;
     private HouseSettings houseSettings;
+    private HaulerSettings haulerSettings;
     private JobType jobAssignment;
     private JobDefinition jobDefinition;
     private ProductionRecipeDefinition selectedProductionRecipe;
@@ -45,6 +63,19 @@ public class VillagerJobController : MonoBehaviour
         new HashSet<ResourceObject>();
     private readonly Dictionary<ResourceType, int> jobInputStock =
         new Dictionary<ResourceType, int>();
+    private CommunityStorage haulerFoodSource;
+    private HouseWorkplace haulerFoodDestination;
+    private HousePlotRecord haulerFoodDestinationPlot;
+    private HouseWorkplace haulerItemSource;
+    private HousePlotRecord haulerItemSourcePlot;
+    private CommunityStorage haulerItemDestination;
+    private VillagerItemType haulerItemType;
+    private VillagerItemType? haulerCarriedItemType;
+    private int haulerCarriedFoodAmount;
+    private int haulerCarriedItemAmount;
+    private GameObject lastFoodDeliveryHouse;
+    private HaulerTaskType lastHaulerTask;
+    private HaulerTaskType activeHaulerTask;
     private bool hasPendingProductionProgress;
     private bool hasLoggedToolResourceSearchSuccess;
     private bool hasLoggedToolResourceSearchFailure;
@@ -58,6 +89,7 @@ public class VillagerJobController : MonoBehaviour
     private float workplaceHammeringTimer;
     private float workMotionTimer;
     private float nextRequiredItemSearchTime;
+    private float nextHaulerSearchTime;
     private int pathfindingRevision = -1;
     private int availabilityRevision = -1;
     private bool isWaitingToApproachResource;
@@ -158,6 +190,7 @@ public class VillagerJobController : MonoBehaviour
         resourceSettings = resourcesSettings;
         GameData gameData = GameData.Instance;
         houseSettings = gameData.houseSettings;
+        haulerSettings = gameData.haulerSettings;
         annexRenovationCosts = gameData.annexRenovationCosts;
         houseDefinitions = gameData.houseDefinitions;
         houseBuildStageOneSprites = gameData.houseBuildStageOneSprites;
@@ -185,6 +218,22 @@ public class VillagerJobController : MonoBehaviour
         }
 
         return savedStock.ToArray();
+    }
+
+    internal void CaptureHaulerState(GameSaveVillager savedState)
+    {
+        if (savedState == null)
+        {
+            return;
+        }
+
+        savedState.haulerLastTaskType = lastHaulerTask.ToString();
+        savedState.haulerCarriedFoodAmount = haulerCarriedFoodAmount;
+        savedState.haulerCarriedItemAmount = haulerCarriedItemAmount;
+        savedState.haulerCarriedItemType = haulerCarriedItemAmount > 0
+            && haulerCarriedItemType.HasValue
+                ? haulerCarriedItemType.Value.ToString()
+                : string.Empty;
     }
 
     internal bool TryCaptureProductionProgress(
@@ -228,6 +277,41 @@ public class VillagerJobController : MonoBehaviour
             return false;
         }
 
+        HaulerTaskType restoredLastTask = HaulerTaskType.None;
+        VillagerItemType? restoredCarriedItemType = null;
+        if ((!string.IsNullOrEmpty(savedState.haulerLastTaskType)
+                && (!System.Enum.TryParse(
+                        savedState.haulerLastTaskType,
+                        out restoredLastTask)
+                    || !System.Enum.IsDefined(typeof(HaulerTaskType), restoredLastTask)))
+            || savedState.haulerCarriedFoodAmount < 0
+            || savedState.haulerCarriedItemAmount < 0
+            || (savedState.haulerCarriedFoodAmount > 0
+                && savedState.haulerCarriedItemAmount > 0)
+            || (savedState.haulerCarriedItemAmount > 0
+                && (!System.Enum.TryParse(
+                        savedState.haulerCarriedItemType,
+                        out VillagerItemType restoredItemType)
+                    || !System.Enum.IsDefined(typeof(VillagerItemType), restoredItemType)
+                        || jobAssignment == JobType.None))
+            || (savedState.haulerCarriedFoodAmount > 0
+                && jobAssignment == JobType.None))
+        {
+            Debug.LogError("A saved villager contains invalid Hauler cargo or task data.", this);
+            return false;
+        }
+
+        if (savedState.haulerCarriedItemAmount > 0)
+        {
+            System.Enum.TryParse(savedState.haulerCarriedItemType, out VillagerItemType itemType);
+            restoredCarriedItemType = itemType;
+        }
+
+        lastHaulerTask = restoredLastTask;
+        haulerCarriedFoodAmount = savedState.haulerCarriedFoodAmount;
+        haulerCarriedItemAmount = savedState.haulerCarriedItemAmount;
+        haulerCarriedItemType = restoredCarriedItemType;
+        activeHaulerTask = HaulerTaskType.None;
         jobInputStock.Clear();
         foreach (GameSaveAmount savedAmount in savedState.jobInputStock)
         {
@@ -368,7 +452,14 @@ public class VillagerJobController : MonoBehaviour
         if (job != JobType.None
             && (!GameData.Instance.CanAssignJob(job, out assignedDefinition)
                 || (assignedDefinition.workType != JobWorkType.FieldGathering
-                    && assignedDefinition.workType != JobWorkType.Production)))
+                    && assignedDefinition.workType != JobWorkType.Production
+                    && assignedDefinition.workType != JobWorkType.Hauling)))
+        {
+            return false;
+        }
+
+        if (job == JobType.None
+            && (haulerCarriedFoodAmount > 0 || haulerCarriedItemAmount > 0))
         {
             return false;
         }
@@ -393,6 +484,7 @@ public class VillagerJobController : MonoBehaviour
         hasLoggedToolResourceSearchSuccess = false;
         hasLoggedToolResourceSearchFailure = false;
         workMotionTimer = 0f;
+        ClearHaulerTargets();
         ClearRequiredItemWaiting();
         return true;
     }
@@ -423,6 +515,16 @@ public class VillagerJobController : MonoBehaviour
         {
             StopForagingForJob();
             return false;
+        }
+
+        if (haulerCarriedFoodAmount > 0 || haulerCarriedItemAmount > 0)
+        {
+            return UpdateHaulerDelivery();
+        }
+
+        if (jobDefinition.workType == JobWorkType.Hauling)
+        {
+            return UpdateHaulingOperation();
         }
 
         HouseWorkplace storage = GetProductiveHouseStorage();
@@ -459,9 +561,650 @@ public class VillagerJobController : MonoBehaviour
                 return UpdateForaging(true);
             case JobWorkType.Production:
                 return UpdateProduction();
+            case JobWorkType.Hauling:
+                return UpdateHaulingOperation();
             default:
                 return false;
         }
+    }
+
+    private bool UpdateHaulingOperation()
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null || haulerSettings == null)
+        {
+            return false;
+        }
+
+        if (activeHaulerTask == HaulerTaskType.Food
+            && haulerFoodSource != null)
+        {
+            return UpdateFoodPickup(mapManager);
+        }
+
+        if (activeHaulerTask == HaulerTaskType.Items
+            && haulerItemSource != null)
+        {
+            return UpdateItemPickup(mapManager);
+        }
+
+        if (Time.time < nextHaulerSearchTime)
+        {
+            return false;
+        }
+
+        if (!TryCreateHaulerFoodPlan(mapManager, out HaulerFoodPlan foodPlan))
+        {
+            foodPlan = null;
+        }
+
+        if (!TryCreateHaulerItemPlan(mapManager, out HaulerItemPlan itemPlan))
+        {
+            itemPlan = null;
+        }
+
+        if (foodPlan == null && itemPlan == null)
+        {
+            nextHaulerSearchTime = Time.time + haulerSettings.searchRetrySeconds;
+            return false;
+        }
+
+        HaulerTaskType selectedTask;
+        if (foodPlan == null)
+        {
+            selectedTask = HaulerTaskType.Items;
+        }
+        else if (itemPlan == null)
+        {
+            selectedTask = HaulerTaskType.Food;
+        }
+        else if (Mathf.Approximately(foodPlan.priority, itemPlan.priority))
+        {
+            selectedTask = lastHaulerTask == HaulerTaskType.Food
+                ? HaulerTaskType.Items
+                : HaulerTaskType.Food;
+        }
+        else
+        {
+            selectedTask = foodPlan.priority > itemPlan.priority
+                ? HaulerTaskType.Food
+                : HaulerTaskType.Items;
+        }
+
+        activeHaulerTask = selectedTask;
+        nextHaulerSearchTime = 0f;
+        if (selectedTask == HaulerTaskType.Food)
+        {
+            haulerFoodSource = foodPlan.source;
+            haulerFoodDestination = foodPlan.destination;
+            haulerFoodDestinationPlot = foodPlan.destinationPlot;
+            return UpdateFoodPickup(mapManager);
+        }
+
+        haulerItemSource = itemPlan.source;
+        haulerItemSourcePlot = itemPlan.sourcePlot;
+        haulerItemType = itemPlan.itemType;
+        haulerItemDestination = itemPlan.destination;
+        return UpdateItemPickup(mapManager);
+    }
+
+    private bool UpdateHaulerDelivery()
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            return false;
+        }
+
+        if (haulerCarriedFoodAmount > 0)
+        {
+            activeHaulerTask = HaulerTaskType.Food;
+            return UpdateFoodDelivery(mapManager);
+        }
+
+        if (haulerCarriedItemAmount > 0 && haulerCarriedItemType.HasValue)
+        {
+            activeHaulerTask = HaulerTaskType.Items;
+            return UpdateItemDelivery(mapManager);
+        }
+
+        return false;
+    }
+
+    private bool TryCreateHaulerFoodPlan(
+        MapManager mapManager,
+        out HaulerFoodPlan plan)
+    {
+        plan = null;
+        if (mapManager == null
+            || haulerSettings == null
+            || !TrySelectFoodDestination(
+                mapManager,
+                out HouseWorkplace destination,
+                out HousePlotRecord destinationPlot))
+        {
+            return false;
+        }
+
+        CommunityStorage source = null;
+        float sourcePriority = float.NegativeInfinity;
+        float nearestDistanceSquared = float.PositiveInfinity;
+        float totalPriority = 0f;
+        foreach (CommunityStorage candidate in mapManager.CommunityStorages)
+        {
+            if (candidate == null
+                || !candidate.isActiveAndEnabled
+                || candidate.Capacity <= 0
+                || candidate.GetAmount(ResourceType.Food) <= 0
+                || !mapManager.TryGetCommunityStorageEntrancePosition(
+                    candidate,
+                    out Vector3 entrancePosition)
+                || !HasReachablePath(mapManager, entrancePosition))
+            {
+                continue;
+            }
+
+            float fullness = (float)candidate.GetTotalAmount() / candidate.Capacity;
+            totalPriority += fullness;
+            float distanceSquared =
+                ((Vector2)villager.transform.position - (Vector2)entrancePosition).sqrMagnitude;
+            if (fullness > sourcePriority
+                || (Mathf.Approximately(fullness, sourcePriority)
+                    && distanceSquared < nearestDistanceSquared))
+            {
+                source = candidate;
+                sourcePriority = fullness;
+                nearestDistanceSquared = distanceSquared;
+            }
+        }
+
+        if (source == null)
+        {
+            return false;
+        }
+
+        plan = new HaulerFoodPlan
+        {
+            source = source,
+            destination = destination,
+            destinationPlot = destinationPlot,
+            priority = totalPriority
+        };
+        return true;
+    }
+
+    private bool TryCreateHaulerItemPlan(
+        MapManager mapManager,
+        out HaulerItemPlan plan)
+    {
+        plan = null;
+        if (mapManager == null
+            || !TrySelectCommunityStorageWithCapacity(
+                mapManager,
+                out CommunityStorage destination))
+        {
+            return false;
+        }
+
+        if (!GameData.Instance.TryGetJobDefinition(
+                JobType.Woodwright,
+                out JobDefinition blacksmithDefinition)
+            || blacksmithDefinition.productionRecipes == null)
+        {
+            return false;
+        }
+
+        Player player = Player.Instance;
+        if (player == null)
+        {
+            return false;
+        }
+
+        HashSet<GameObject> inspectedHouses = new HashSet<GameObject>();
+        HouseWorkplace selectedSource = null;
+        HousePlotRecord selectedSourcePlot = null;
+        VillagerItemType selectedItemType = default(VillagerItemType);
+        int selectedItemAmount = 0;
+        float totalPriority = 0f;
+        float selectedSourcePriority = float.NegativeInfinity;
+        float nearestDistanceSquared = float.PositiveInfinity;
+
+        foreach (VillagerRecord record in player.Villagers)
+        {
+            Villager blacksmith = record != null ? record.Villager : null;
+            if (blacksmith == null
+                || !blacksmith.isActiveAndEnabled
+                || blacksmith.JobAssignment != JobType.Woodwright)
+            {
+                continue;
+            }
+
+            GameObject sourceHouse = blacksmith.JobWorkplaceHouse != null
+                ? blacksmith.JobWorkplaceHouse
+                : blacksmith.HomeHouseObject;
+            HousePlotRecord sourcePlot = blacksmith.JobWorkplacePlot != null
+                ? blacksmith.JobWorkplacePlot
+                : blacksmith.HomeHousePlot;
+            if (sourceHouse == null
+                || sourcePlot == null
+                || !inspectedHouses.Add(sourceHouse)
+                || !HasReachablePath(
+                    mapManager,
+                    mapManager.GetHouseEntrancePosition(sourcePlot)))
+            {
+                continue;
+            }
+
+            HouseWorkplace sourceStorage = sourceHouse.GetComponent<HouseWorkplace>();
+            if (sourceStorage == null || !sourceStorage.IsInitialized)
+            {
+                continue;
+            }
+
+            VillagerItemType sourceItemType = default(VillagerItemType);
+            int sourceItemAmount = 0;
+            foreach (ProductionRecipeDefinition recipe in blacksmithDefinition.productionRecipes)
+            {
+                if (recipe == null)
+                {
+                    continue;
+                }
+
+                int availableAmount =
+                    sourceStorage.GetAvailableStoredItemAmount(recipe.itemType);
+                if (availableAmount > sourceItemAmount)
+                {
+                    sourceItemType = recipe.itemType;
+                    sourceItemAmount = availableAmount;
+                }
+            }
+
+            if (sourceItemAmount <= 0)
+            {
+                continue;
+            }
+
+            float fullness = (float)sourceStorage.StoredAmount / sourceStorage.Capacity;
+            totalPriority += fullness;
+            float distanceSquared =
+                ((Vector2)villager.transform.position
+                    - (Vector2)mapManager.GetHouseEntrancePosition(sourcePlot)).sqrMagnitude;
+            if (fullness > selectedSourcePriority
+                || (Mathf.Approximately(fullness, selectedSourcePriority)
+                    && distanceSquared < nearestDistanceSquared))
+            {
+                selectedSource = sourceStorage;
+                selectedSourcePlot = sourcePlot;
+                selectedItemType = sourceItemType;
+                selectedItemAmount = sourceItemAmount;
+                selectedSourcePriority = fullness;
+                nearestDistanceSquared = distanceSquared;
+            }
+        }
+
+        if (selectedSource == null || selectedItemAmount <= 0)
+        {
+            return false;
+        }
+
+        plan = new HaulerItemPlan
+        {
+            source = selectedSource,
+            sourcePlot = selectedSourcePlot,
+            itemType = selectedItemType,
+            destination = destination,
+            priority = totalPriority
+        };
+        return true;
+    }
+
+    private bool TrySelectFoodDestination(
+        MapManager mapManager,
+        out HouseWorkplace destination,
+        out HousePlotRecord destinationPlot)
+    {
+        destination = null;
+        destinationPlot = null;
+        Player player = Player.Instance;
+        if (mapManager == null || player == null)
+        {
+            return false;
+        }
+
+        List<HaulerFoodPlan> candidates = new List<HaulerFoodPlan>();
+        HashSet<GameObject> inspectedHouses = new HashSet<GameObject>();
+        foreach (VillagerRecord record in player.Villagers)
+        {
+            Villager resident = record != null ? record.Villager : null;
+            GameObject houseObject = resident != null ? resident.HomeHouseObject : null;
+            HousePlotRecord housePlot = resident != null ? resident.HomeHousePlot : null;
+            if (resident == null
+                || !resident.HasHome
+                || houseObject == null
+                || housePlot == null
+                || !inspectedHouses.Add(houseObject))
+            {
+                continue;
+            }
+
+            HouseWorkplace house = houseObject.GetComponent<HouseWorkplace>();
+            if (house == null
+                || !house.IsInitialized
+                || house.RemainingCapacity <= 0
+                || !HasReachablePath(
+                    mapManager,
+                    mapManager.GetHouseEntrancePosition(housePlot)))
+            {
+                continue;
+            }
+
+            candidates.Add(new HaulerFoodPlan
+            {
+                destination = house,
+                destinationPlot = housePlot,
+                priority = house.GetStoredResourceAmount(ResourceType.Food)
+            });
+        }
+
+        if (candidates.Count == 0)
+        {
+            return false;
+        }
+
+        float lowestFoodAmount = float.PositiveInfinity;
+        foreach (HaulerFoodPlan candidate in candidates)
+        {
+            lowestFoodAmount = Mathf.Min(lowestFoodAmount, candidate.priority);
+        }
+
+        int previousIndex = candidates.FindIndex(
+            candidate => candidate.destination.gameObject == lastFoodDeliveryHouse);
+        int startIndex = previousIndex >= 0
+            ? (previousIndex + 1) % candidates.Count
+            : 0;
+        for (int offset = 0; offset < candidates.Count; offset++)
+        {
+            HaulerFoodPlan candidate =
+                candidates[(startIndex + offset) % candidates.Count];
+            if (!Mathf.Approximately(candidate.priority, lowestFoodAmount))
+            {
+                continue;
+            }
+
+            destination = candidate.destination;
+            destinationPlot = candidate.destinationPlot;
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TrySelectCommunityStorageWithCapacity(
+        MapManager mapManager,
+        out CommunityStorage destination)
+    {
+        destination = null;
+        float nearestDistanceSquared = float.PositiveInfinity;
+        foreach (CommunityStorage candidate in mapManager.CommunityStorages)
+        {
+            if (candidate == null
+                || !candidate.isActiveAndEnabled
+                || candidate.RemainingCapacity <= 0
+                || !mapManager.TryGetCommunityStorageEntrancePosition(
+                    candidate,
+                    out Vector3 entrancePosition)
+                || !HasReachablePath(mapManager, entrancePosition))
+            {
+                continue;
+            }
+
+            float distanceSquared =
+                ((Vector2)villager.transform.position - (Vector2)entrancePosition).sqrMagnitude;
+            if (distanceSquared < nearestDistanceSquared)
+            {
+                nearestDistanceSquared = distanceSquared;
+                destination = candidate;
+            }
+        }
+
+        return destination != null;
+    }
+
+    private bool UpdateFoodPickup(MapManager mapManager)
+    {
+        if (haulerFoodSource == null
+            || haulerFoodDestination == null
+            || haulerFoodDestinationPlot == null
+            || !haulerFoodSource.isActiveAndEnabled)
+        {
+            ClearHaulerTargets();
+            return false;
+        }
+
+        if (!mapManager.TryGetCommunityStorageEntrancePosition(
+                haulerFoodSource,
+                out Vector3 sourcePosition))
+        {
+            ClearHaulerTargets();
+            return false;
+        }
+
+        if (!villager.MoveToPosition(sourcePosition, 0.1f))
+        {
+            return true;
+        }
+
+        villager.StopForagingMovement();
+        int sourceFoodAmount = haulerFoodSource.GetAmount(ResourceType.Food);
+        int destinationCapacity = haulerFoodDestination.RemainingCapacity;
+        if (sourceFoodAmount <= 0 || destinationCapacity <= 0)
+        {
+            ClearHaulerTargets();
+            return false;
+        }
+
+        int batchAmount = Mathf.Max(
+            1,
+            Mathf.CeilToInt(
+                sourceFoodAmount / (float)haulerSettings.foodUnitsPerBatchStep));
+        int requestedAmount = Mathf.Min(
+            sourceFoodAmount,
+            destinationCapacity,
+            batchAmount);
+        if (mapManager.TryWithdrawCommunityStorage(
+                haulerFoodSource,
+                ResourceType.Food,
+                requestedAmount,
+                out int withdrawnAmount))
+        {
+            haulerCarriedFoodAmount = withdrawnAmount;
+            haulerFoodSource = null;
+            return UpdateFoodDelivery(mapManager);
+        }
+
+        ClearHaulerTargets();
+        return false;
+    }
+
+    private bool UpdateFoodDelivery(MapManager mapManager)
+    {
+        if (haulerFoodDestination == null
+            || haulerFoodDestinationPlot == null
+            || !haulerFoodDestination.isActiveAndEnabled
+            || haulerFoodDestination.RemainingCapacity <= 0)
+        {
+            if (Time.time < nextHaulerSearchTime)
+            {
+                return true;
+            }
+
+            if (!TrySelectFoodDestination(
+                    mapManager,
+                    out haulerFoodDestination,
+                    out haulerFoodDestinationPlot))
+            {
+                nextHaulerSearchTime = Time.time + haulerSettings.searchRetrySeconds;
+                return true;
+            }
+
+            nextHaulerSearchTime = 0f;
+        }
+
+        if (!villager.MoveToHouseWorkPosition(mapManager, haulerFoodDestinationPlot))
+        {
+            return true;
+        }
+
+        villager.StopForagingMovement();
+        int amount = Mathf.Min(
+            haulerCarriedFoodAmount,
+            haulerFoodDestination.RemainingCapacity);
+        if (amount <= 0
+            || !haulerFoodDestination.TryStoreResource(ResourceType.Food, amount))
+        {
+            haulerFoodDestination = null;
+            haulerFoodDestinationPlot = null;
+            return true;
+        }
+
+        haulerCarriedFoodAmount -= amount;
+        lastFoodDeliveryHouse = haulerFoodDestination.gameObject;
+        if (haulerCarriedFoodAmount == 0)
+        {
+            lastHaulerTask = HaulerTaskType.Food;
+            ClearHaulerTargets();
+        }
+        else
+        {
+            haulerFoodDestination = null;
+            haulerFoodDestinationPlot = null;
+        }
+
+        return true;
+    }
+
+    private bool UpdateItemPickup(MapManager mapManager)
+    {
+        if (haulerItemSource == null
+            || haulerItemSourcePlot == null
+            || !haulerItemSource.isActiveAndEnabled
+            || haulerItemDestination == null
+            || !haulerItemDestination.isActiveAndEnabled)
+        {
+            ClearHaulerTargets();
+            return false;
+        }
+
+        if (!villager.MoveToHouseWorkPosition(mapManager, haulerItemSourcePlot))
+        {
+            return true;
+        }
+
+        villager.StopForagingMovement();
+        int requestedAmount = Mathf.Min(
+            haulerItemSource.GetAvailableStoredItemAmount(haulerItemType),
+            haulerItemDestination.RemainingCapacity);
+        if (requestedAmount <= 0
+            || !haulerItemSource.TryWithdrawStoredItem(
+                haulerItemType,
+                requestedAmount,
+                out int withdrawnAmount))
+        {
+            ClearHaulerTargets();
+            return false;
+        }
+
+        haulerCarriedItemType = haulerItemType;
+        haulerCarriedItemAmount = withdrawnAmount;
+        haulerItemSource = null;
+        return UpdateItemDelivery(mapManager);
+    }
+
+    private bool UpdateItemDelivery(MapManager mapManager)
+    {
+        if (haulerItemDestination == null
+            || !haulerItemDestination.isActiveAndEnabled
+            || haulerItemDestination.RemainingCapacity <= 0)
+        {
+            if (Time.time < nextHaulerSearchTime)
+            {
+                return true;
+            }
+
+            if (!TrySelectCommunityStorageWithCapacity(
+                    mapManager,
+                    out haulerItemDestination))
+            {
+                nextHaulerSearchTime = Time.time + haulerSettings.searchRetrySeconds;
+                return true;
+            }
+
+            nextHaulerSearchTime = 0f;
+        }
+
+        if (!mapManager.TryGetCommunityStorageEntrancePosition(
+                haulerItemDestination,
+                out Vector3 destinationPosition))
+        {
+            haulerItemDestination = null;
+            return true;
+        }
+
+        if (!villager.MoveToPosition(destinationPosition, 0.1f))
+        {
+            return true;
+        }
+
+        villager.StopForagingMovement();
+        int amount = Mathf.Min(
+            haulerCarriedItemAmount,
+            haulerItemDestination.RemainingCapacity);
+        if (amount <= 0
+            || !mapManager.TryDepositCommunityStorageItem(
+                haulerItemDestination,
+                haulerCarriedItemType.Value,
+                amount))
+        {
+            haulerItemDestination = null;
+            return true;
+        }
+
+        haulerCarriedItemAmount -= amount;
+        if (haulerCarriedItemAmount == 0)
+        {
+            haulerCarriedItemType = null;
+            lastHaulerTask = HaulerTaskType.Items;
+            ClearHaulerTargets();
+        }
+        else
+        {
+            haulerItemDestination = null;
+        }
+
+        return true;
+    }
+
+    private bool HasReachablePath(MapManager mapManager, Vector3 destination)
+    {
+        return mapManager.TryFindPath(
+                villager.transform.position,
+                destination,
+                0.1f,
+                out List<Vector3> waypoints)
+            && waypoints != null
+            && waypoints.Count > 0;
+    }
+
+    private void ClearHaulerTargets()
+    {
+        activeHaulerTask = HaulerTaskType.None;
+        nextHaulerSearchTime = 0f;
+        haulerFoodSource = null;
+        haulerFoodDestination = null;
+        haulerFoodDestinationPlot = null;
+        haulerItemSource = null;
+        haulerItemSourcePlot = null;
+        haulerItemDestination = null;
     }
 
     public void UpdateRequiredItemAvailability()
@@ -507,7 +1250,8 @@ public class VillagerJobController : MonoBehaviour
             Time.time + jobDefinition.resourceSearchRetrySeconds;
         MapManager mapManager = MapManager.Instance;
         hasRequiredItemAvailable = mapManager != null
-            && mapManager.HasAvailableHouseItem(villager, requiredItemType);
+            && (mapManager.HasAvailableHouseItem(villager, requiredItemType)
+                || mapManager.GetCommunityStorageItemAmount(requiredItemType) > 0);
     }
 
     private bool TryEnsureRequiredItemEquipped()
@@ -574,6 +1318,14 @@ public class VillagerJobController : MonoBehaviour
                     out requiredItemWorkplace,
                     out requiredItemHousePlot))
             {
+                if (mapManager.GetCommunityStorageItemAmount(requiredItemType) > 0
+                    && villager.TryBeginCommunityStorageItemWithdrawal(requiredItemType))
+                {
+                    isWaitingForRequiredItem = false;
+                    hasRequiredItemAvailable = false;
+                    return false;
+                }
+
                 WaitForRequiredItem();
                 return false;
             }
@@ -852,7 +1604,7 @@ public class VillagerJobController : MonoBehaviour
 
         if (!villager.TryRemoveResourceCostsForJob(selectedProductionRecipe.inputCosts))
         {
-            Debug.LogError("Blacksmith could not consume the configured production inputs.", villager);
+            Debug.LogError("Woodwright could not consume the configured production inputs.", villager);
             return true;
         }
 

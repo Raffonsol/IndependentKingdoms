@@ -56,6 +56,7 @@ public class GameData
     public ResourceSettings resourceSettings;
     public CombatSettings combatSettings;
     public SmiteSettings smiteSettings;
+    public HaulerSettings haulerSettings;
     public MonsterSpawnSettings monsterSpawnSettings;
     public MonsterDefinition[] monsterDefinitions;
     public ResourceDefinition[] resourceDefinitions;
@@ -466,6 +467,7 @@ public class GameData
             resourceSettings = gameSettings.resourceSettings,
             combatSettings = gameSettings.combatSettings,
             smiteSettings = gameSettings.smiteSettings,
+            haulerSettings = gameSettings.haulerSettings,
             monsterSpawnSettings = monsterData.spawnSettings,
             monsterDefinitions = monsterData.monsters,
             resourceDefinitions = LoadResourceDefinitions(),
@@ -605,6 +607,15 @@ public class GameData
                     workType = workType,
                     needsAnnex = record.needsAnnex
                 };
+                if ((jobType == JobType.Hauler && workType != JobWorkType.Hauling)
+                    || (workType == JobWorkType.Hauling
+                        && (jobType != JobType.Hauler || record.needsAnnex)))
+                {
+                    Debug.LogError(
+                        "Hauler must use the Hauling work type and cannot require an annex.");
+                    return new JobDefinition[0];
+                }
+
                 if (workType == JobWorkType.FieldGathering)
                 {
                     if (record.harvestAmount <= 0
@@ -787,6 +798,10 @@ public class GameData
                     definition.workMotionIntervalSeconds = record.workMotionIntervalSeconds;
                 }
                 else if (workType == JobWorkType.Combat)
+                {
+                    definition.productionRecipes = new ProductionRecipeDefinition[0];
+                }
+                else if (workType == JobWorkType.Hauling)
                 {
                     definition.productionRecipes = new ProductionRecipeDefinition[0];
                 }
@@ -2909,14 +2924,15 @@ public class GameData
                 || jsonSettings.villagerSettings == null
                 || jsonSettings.resourceSettings == null
                 || jsonSettings.combatSettings == null
-                || jsonSettings.smiteSettings == null)
+                || jsonSettings.smiteSettings == null
+                || jsonSettings.haulerSettings == null)
             {
                 Debug.LogError(
                     "Settings at Resources/" + GameSettingsResourcePath
                     + ".json must include uiSettings, mapSettings with waterGenerationSettings "
                     + "and waterVisualSettings, playerSettings, houseSettings, "
                     + "communityStorageSettings, droppedLootSettings, villagerSettings, "
-                    + "resourceSettings, combatSettings, and smiteSettings.");
+                    + "resourceSettings, combatSettings, smiteSettings, and haulerSettings.");
                 return new GameSettingsCollection();
             }
 
@@ -3029,6 +3045,16 @@ public class GameData
                 return new GameSettingsCollection();
             }
 
+            HaulerSettings jsonHaulerSettings = jsonSettings.haulerSettings;
+            if (jsonHaulerSettings.foodUnitsPerBatchStep <= 0
+                || !IsFinitePositive(jsonHaulerSettings.searchRetrySeconds))
+            {
+                Debug.LogError(
+                    "Hauler settings must define a positive food batch scaling step "
+                    + "and search retry interval.");
+                return new GameSettingsCollection();
+            }
+
             GameSettingsCollection settings = new GameSettingsCollection
             {
                 uiSettings = jsonSettings.uiSettings,
@@ -3072,7 +3098,8 @@ public class GameData
                 villagerSettings = jsonSettings.villagerSettings,
                 resourceSettings = jsonSettings.resourceSettings,
                 combatSettings = jsonSettings.combatSettings,
-                smiteSettings = jsonSmiteSettings
+                smiteSettings = jsonSmiteSettings,
+                haulerSettings = jsonHaulerSettings
             };
 
             if (settings.villagerSettings.villagerScaleSettings == null

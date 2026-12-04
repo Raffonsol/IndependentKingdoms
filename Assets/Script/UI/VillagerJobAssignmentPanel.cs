@@ -71,7 +71,8 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
             bool hasDefinition = gameData.CanAssignJob(jobType, out JobDefinition definition);
             bool isSupportedWorkType = hasDefinition
                 && (definition.workType == JobWorkType.FieldGathering
-                    || definition.workType == JobWorkType.Production);
+                    || definition.workType == JobWorkType.Production
+                    || definition.workType == JobWorkType.Hauling);
             bool isAssignable = jobType == JobType.None || isSupportedWorkType;
             Button jobButton = CreateButton(
                 jobOptionsContainer,
