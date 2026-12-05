@@ -1507,7 +1507,9 @@ public class VillagerJobController : MonoBehaviour
             return true;
         }
 
-        if (workplace.RemainingCapacity < selectedProductionRecipe.outputAmount)
+        if (workplace.RemainingCapacity
+            < selectedProductionRecipe.outputAmount
+                + GetMaximumStoneCraftingByproductAmount(selectedProductionRecipe))
         {
             villager.StopForagingMovement();
             return true;
@@ -1534,7 +1536,10 @@ public class VillagerJobController : MonoBehaviour
 
         if (!workplace.CanStoreItem(
                 selectedProductionRecipe.itemType,
-                selectedProductionRecipe.outputAmount))
+                selectedProductionRecipe.outputAmount)
+            || workplace.RemainingCapacity
+                < selectedProductionRecipe.outputAmount
+                    + GetMaximumStoneCraftingByproductAmount(selectedProductionRecipe))
         {
             return true;
         }
@@ -1623,9 +1628,75 @@ public class VillagerJobController : MonoBehaviour
             return true;
         }
 
+        if (UsesStoneForProduction(selectedProductionRecipe))
+        {
+            StoneCraftingByproductSettings byproductSettings =
+                GameData.Instance.stoneCraftingByproductSettings;
+            StoreStoneCraftingByproduct(
+                workplace,
+                ResourceType.Copper,
+                byproductSettings.copperChance);
+            StoreStoneCraftingByproduct(
+                workplace,
+                ResourceType.Tin,
+                byproductSettings.tinChance);
+        }
+
         workplace.CompleteProduction(selectedProductionRecipe.itemType);
         selectedProductionRecipe = null;
         return true;
+    }
+
+    private static int GetMaximumStoneCraftingByproductAmount(
+        ProductionRecipeDefinition recipe)
+    {
+        if (!UsesStoneForProduction(recipe))
+        {
+            return 0;
+        }
+
+        StoneCraftingByproductSettings settings =
+            GameData.Instance.stoneCraftingByproductSettings;
+        return (settings.copperChance > 0f ? 1 : 0)
+            + (settings.tinChance > 0f ? 1 : 0);
+    }
+
+    private static bool UsesStoneForProduction(ProductionRecipeDefinition recipe)
+    {
+        if (recipe == null || recipe.inputCosts == null)
+        {
+            return false;
+        }
+
+        foreach (ResourceCost input in recipe.inputCosts)
+        {
+            if (input != null
+                && input.resourceType == ResourceType.Stone
+                && input.amount > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void StoreStoneCraftingByproduct(
+        HouseWorkplace workplace,
+        ResourceType resourceType,
+        float chance)
+    {
+        if (chance <= 0f || UnityEngine.Random.value > chance)
+        {
+            return;
+        }
+
+        if (!workplace.TryStoreResource(resourceType, 1))
+        {
+            Debug.LogError(
+                "Could not store a stone-crafting mineral byproduct at the workplace.",
+                workplace.gameObject);
+        }
     }
 
     private ProductionRecipeDefinition SelectProductionRecipe(MapManager mapManager)

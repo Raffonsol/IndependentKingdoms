@@ -242,5 +242,9 @@
     "haulerSettings": {
         "foodUnitsPerBatchStep": 10,
         "searchRetrySeconds": 1
+    },
+    "stoneCraftingByproductSettings": {
+        "copperChance": 0.09,
+        "tinChance": 0.03
     }
 }

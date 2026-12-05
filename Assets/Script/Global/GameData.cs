@@ -57,6 +57,7 @@ public class GameData
     public CombatSettings combatSettings;
     public SmiteSettings smiteSettings;
     public HaulerSettings haulerSettings;
+    public StoneCraftingByproductSettings stoneCraftingByproductSettings;
     public MonsterSpawnSettings monsterSpawnSettings;
     public MonsterDefinition[] monsterDefinitions;
     public ResourceDefinition[] resourceDefinitions;
@@ -468,6 +469,7 @@ public class GameData
             combatSettings = gameSettings.combatSettings,
             smiteSettings = gameSettings.smiteSettings,
             haulerSettings = gameSettings.haulerSettings,
+            stoneCraftingByproductSettings = gameSettings.stoneCraftingByproductSettings,
             monsterSpawnSettings = monsterData.spawnSettings,
             monsterDefinitions = monsterData.monsters,
             resourceDefinitions = LoadResourceDefinitions(),
@@ -2925,14 +2927,16 @@ public class GameData
                 || jsonSettings.resourceSettings == null
                 || jsonSettings.combatSettings == null
                 || jsonSettings.smiteSettings == null
-                || jsonSettings.haulerSettings == null)
+                || jsonSettings.haulerSettings == null
+                || jsonSettings.stoneCraftingByproductSettings == null)
             {
                 Debug.LogError(
                     "Settings at Resources/" + GameSettingsResourcePath
                     + ".json must include uiSettings, mapSettings with waterGenerationSettings "
                     + "and waterVisualSettings, playerSettings, houseSettings, "
                     + "communityStorageSettings, droppedLootSettings, villagerSettings, "
-                    + "resourceSettings, combatSettings, smiteSettings, and haulerSettings.");
+                    + "resourceSettings, combatSettings, smiteSettings, haulerSettings, and "
+                    + "stoneCraftingByproductSettings.");
                 return new GameSettingsCollection();
             }
 
@@ -3055,6 +3059,18 @@ public class GameData
                 return new GameSettingsCollection();
             }
 
+            StoneCraftingByproductSettings jsonStoneCraftingByproductSettings =
+                jsonSettings.stoneCraftingByproductSettings;
+            if (!IsFiniteNonNegative(jsonStoneCraftingByproductSettings.copperChance)
+                || jsonStoneCraftingByproductSettings.copperChance > 1f
+                || !IsFiniteNonNegative(jsonStoneCraftingByproductSettings.tinChance)
+                || jsonStoneCraftingByproductSettings.tinChance > 1f)
+            {
+                Debug.LogError(
+                    "Stone crafting byproduct chances must be finite values between zero and one.");
+                return new GameSettingsCollection();
+            }
+
             GameSettingsCollection settings = new GameSettingsCollection
             {
                 uiSettings = jsonSettings.uiSettings,
@@ -3099,7 +3115,8 @@ public class GameData
                 resourceSettings = jsonSettings.resourceSettings,
                 combatSettings = jsonSettings.combatSettings,
                 smiteSettings = jsonSmiteSettings,
-                haulerSettings = jsonHaulerSettings
+                haulerSettings = jsonHaulerSettings,
+                stoneCraftingByproductSettings = jsonStoneCraftingByproductSettings
             };
 
             if (settings.villagerSettings.villagerScaleSettings == null

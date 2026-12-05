@@ -537,6 +537,7 @@ public class GameSettingsJsonCollection
     public CombatSettings combatSettings;
     public SmiteSettings smiteSettings;
     public HaulerSettings haulerSettings;
+    public StoneCraftingByproductSettings stoneCraftingByproductSettings;
 }
 
 [Serializable]
@@ -725,6 +726,13 @@ public class HaulerSettings
 }
 
 [Serializable]
+public class StoneCraftingByproductSettings
+{
+    public float copperChance = 0.1f;
+    public float tinChance = 0.1f;
+}
+
+[Serializable]
 public class GameSettingsCollection
 {
     public UISettings uiSettings = new UISettings();
@@ -738,6 +746,8 @@ public class GameSettingsCollection
     public CombatSettings combatSettings = new CombatSettings();
     public SmiteSettings smiteSettings = new SmiteSettings();
     public HaulerSettings haulerSettings = new HaulerSettings();
+    public StoneCraftingByproductSettings stoneCraftingByproductSettings =
+        new StoneCraftingByproductSettings();
 }
 
 [Serializable]
