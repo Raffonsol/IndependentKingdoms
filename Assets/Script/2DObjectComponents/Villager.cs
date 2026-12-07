@@ -200,6 +200,7 @@ public class Villager : Combatant
     private VillagerJobController jobController;
     private VillagerStorageSelector storageSelector;
     private VillagerHandMotion handMotion;
+    private bool isPlayingHuntingAttackAnimation;
     private Transform villagerRightArm;
     private readonly List<CarryAnimationPartState> carryAnimationParts =
         new List<CarryAnimationPartState>();
@@ -1545,6 +1546,32 @@ public class Villager : Combatant
     internal void PlayForagingBodyMotion(JobAnimationFrameRecord[] frames, float duration)
     {
         PlayBodyPartMotion(frames, duration);
+    }
+
+    protected override void PlayCombatAttackAnimation(float duration)
+    {
+        if (jobController != null
+            && jobController.TryGetHuntingAttackAnimation(
+                out JobAnimationFrameRecord[] frames,
+                out float animationDuration))
+        {
+            isPlayingHuntingAttackAnimation = true;
+            PlayBodyPartMotion(frames, animationDuration);
+            return;
+        }
+
+        isPlayingHuntingAttackAnimation = false;
+        base.PlayCombatAttackAnimation(duration);
+    }
+
+    protected override void CancelCombatAttackAnimation()
+    {
+        if (isPlayingHuntingAttackAnimation && handMotion != null)
+        {
+            handMotion.CancelBodyHit();
+        }
+
+        isPlayingHuntingAttackAnimation = false;
     }
 
     protected override ArmMotionPoint[] GetCombatAttackMotionPositions()

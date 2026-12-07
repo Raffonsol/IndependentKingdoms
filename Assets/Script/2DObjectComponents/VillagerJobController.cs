@@ -110,6 +110,26 @@ public class VillagerJobController : MonoBehaviour
         get { return jobAssignment; }
     }
 
+    internal bool TryGetHuntingAttackAnimation(
+        out JobAnimationFrameRecord[] frames,
+        out float duration)
+    {
+        frames = null;
+        duration = 0f;
+        if (jobDefinition == null
+            || jobDefinition.workType != JobWorkType.Hunting
+            || jobDefinition.workAnimationFrames == null
+            || jobDefinition.workAnimationFrames.Length == 0
+            || jobDefinition.handMotionDurationSeconds <= 0f)
+        {
+            return false;
+        }
+
+        frames = jobDefinition.workAnimationFrames;
+        duration = jobDefinition.handMotionDurationSeconds;
+        return true;
+    }
+
     internal GameObject WorkplaceHouse
     {
         get { return workplaceHouse; }

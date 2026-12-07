@@ -809,19 +809,24 @@ public class GameData
                 {
                     if (record.needsAnnex
                         || !IsFinitePositive(record.resourceSearchRetrySeconds)
+                        || !IsFinitePositive(record.handMotionDurationSeconds)
+                        || !AreValidJobAnimationFrames(record.workAnimationFrames)
                         || !TryParseEnumName(
                             record.requiredEquippedItemType,
                             out VillagerItemType requiredItemType)
                         || requiredItemType != VillagerItemType.Spear)
                     {
                         Debug.LogError(
-                            "Hunter must require a Spear, not need an annex, and define a positive search retry.");
+                            "Hunter must require a Spear, define a positive search retry and animation duration, "
+                            + "and provide valid attack-animation frames.");
                         return new JobDefinition[0];
                     }
 
                     definition.requiresEquippedItem = true;
                     definition.requiredEquippedItemType = requiredItemType;
                     definition.resourceSearchRetrySeconds = record.resourceSearchRetrySeconds;
+                    definition.handMotionDurationSeconds = record.handMotionDurationSeconds;
+                    definition.workAnimationFrames = record.workAnimationFrames;
                     definition.productionRecipes = new ProductionRecipeDefinition[0];
                 }
                 else if (workType == JobWorkType.Combat)
@@ -3394,6 +3399,8 @@ public class GameData
                 || villagerSettings.hungerRestoredPerFoodUnit <= 0f
                 || villagerSettings.communityStorageOperationPriority < 0f
                 || villagerSettings.communityStoragePriorityPerItem <= 0f
+                || !IsFinitePositive(villagerSettings.hunterLowHealthStoragePriorityMultiplier)
+                || villagerSettings.hunterLowHealthStoragePriorityMultiplier < 1f
                 || villagerSettings.communityStorageSearchRetrySeconds <= 0f
                 || villagerSettings.housingOperationPriority < 0f
                 || villagerSettings.lazyHousingPriorityPenalty < 0f
@@ -3558,13 +3565,11 @@ public class GameData
             {
                 if (part == null
                     || string.IsNullOrWhiteSpace(part.name)
-                    || (part.position == null && part.rotation == 0f
-                        && string.IsNullOrEmpty(part.flipOnAxis))
+                    || (part.position == null && string.IsNullOrEmpty(part.flipOnAxis))
                     || (part.position != null
                         && (!IsFinite(part.position.x)
                             || !IsFinite(part.position.y)
                             || !IsFinite(part.position.z)))
-                    || !IsFinite(part.rotation)
                     || (!string.IsNullOrEmpty(part.flipOnAxis)
                         && part.flipOnAxis != "x"
                         && part.flipOnAxis != "y"))

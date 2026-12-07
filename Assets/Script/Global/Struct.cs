@@ -595,6 +595,7 @@ public class VillagerSettings
     public int combatHelpCallRangeCells = 8;
     public float communityStorageOperationPriority = 20f;
     public float communityStoragePriorityPerItem = 1f;
+    public float hunterLowHealthStoragePriorityMultiplier = 5f;
     public float communityStorageSearchRetrySeconds = 5f;
     public float idleBehaviorDuration = 30f;
     public float roadDetectionDistance = 2f;
@@ -1039,7 +1040,6 @@ public class JobAnimationPartRecord
 {
     public string name;
     public ArmMotionPoint position;
-    public float rotation;
     public string flipOnAxis;
 }
 

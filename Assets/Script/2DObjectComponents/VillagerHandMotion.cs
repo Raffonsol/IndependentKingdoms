@@ -193,6 +193,11 @@ public class VillagerHandMotion : MonoBehaviour
         bodyHitTimer = duration;
     }
 
+    public void CancelBodyHit()
+    {
+        StopBodyHit();
+    }
+
     public void SetHoldingPose(ArmMotionPoint position)
     {
         if (arm == null || position == null)
@@ -391,10 +396,10 @@ public class VillagerHandMotion : MonoBehaviour
             positions[index] = new Vector3(
                 part.position.x,
                 part.position.y,
-                part.position.z);
+                0f);
         }
 
-        rotations[index] = part.rotation;
+        rotations[index] = part.position != null ? part.position.z : 0f;
 
         if (part.flipOnAxis == "x")
         {

@@ -141,6 +141,7 @@
         "combatHelpCallRangeCells": 8,
         "communityStorageOperationPriority": 20,
         "communityStoragePriorityPerItem": 3,
+        "hunterLowHealthStoragePriorityMultiplier": 5,
         "communityStorageSearchRetrySeconds": 5,
         "idleBehaviorDuration": 30,
         "roadDetectionDistance": 2,

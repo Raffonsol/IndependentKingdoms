@@ -108,11 +108,20 @@ public class VillagerBrain : MonoBehaviour
         float communityStoragePriority = float.NegativeInfinity;
         if (communityStorageAvailable)
         {
-            // Storage priority scales from its configured base; with little surplus,
-            // productive work can still win, while larger loads make storage more urgent.
+            // Cargo increases storage urgency; low Hunter health raises it further.
             communityStoragePriority = settings.communityStorageOperationPriority
                 + villager.CommunityStorageSurplusAmount
                     * settings.communityStoragePriorityPerItem;
+            if (villager.JobAssignment == JobType.Hunter)
+            {
+                float healthFraction = villager.MaximumHealth > 0f
+                    ? Mathf.Clamp01(villager.Health / villager.MaximumHealth)
+                    : 1f;
+                communityStoragePriority *= Mathf.Lerp(
+                    1f,
+                    settings.hunterLowHealthStoragePriorityMultiplier,
+                    1f - healthFraction);
+            }
         }
         float constructionAssistancePriority = float.NegativeInfinity;
         bool continuingConstructionAssistance = villager.IsHelpingConstruction;
