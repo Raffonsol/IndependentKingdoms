@@ -476,6 +476,15 @@
         {"type": "LastPart","value": "die",
             "worksForMen": true,"worksForWomen": false
         },
+        {"type": "LastPart","value": "der",
+            "worksForMen": true,"worksForWomen": false
+        },
+        {"type": "LastPart","value": "dei",
+            "worksForMen": false,"worksForWomen": true
+        },
+         {"type": "LastPart","value": "nca",
+            "worksForMen": false,"worksForWomen": true
+        },
         {"type": "LastPart","value": "and",
             "worksForMen": true,"worksForWomen": false
         },
@@ -492,6 +501,9 @@
             "worksForMen": true,"worksForWomen": false
         },
         {"type": "FirstPart","value": "E",
+            "worksForMen": false,"worksForWomen": true
+        },
+         {"type": "FirstPart","value": "Lisan",
             "worksForMen": false,"worksForWomen": true
         },
         {"type": "FullName","value": "Methile",
@@ -540,6 +552,7 @@
         { "searchText": "shd", "replacementText": "sh" },
         { "searchText": "ngn", "replacementText": "ngwon" },
         { "searchText": "Md", "replacementText": "Mwin" },
+        { "searchText": "Mn", "replacementText": "Mien" },
         { "searchText": "Ee", "replacementText": "Enne" },
         { "searchText": "tl", "replacementText": "tyl" },
         { "searchText": "iai", "replacementText": "i" }

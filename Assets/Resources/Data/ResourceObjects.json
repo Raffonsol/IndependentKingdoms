@@ -287,6 +287,228 @@
                     ]
                 }
             ]
+        },
+        {
+            "id": "knotweed",
+            "primaryResourceType": "Herbs",
+            "spawnSettings": {
+                "count": 10,
+                "edgePadding": 2,
+                "minimumSpacing": 1,
+                "placementAttemptsPerObject": 3,
+                "randomizeRotation": false,
+                "visualOffset": { "x": 0, "y": 0 },
+                "scaleRange": { "x": 0.9, "y": 1 },
+                "randomSeed": 0,
+                "runtimeSpawning": {
+                    "spawnIntervalSeconds": 14,
+                    "maximumTotalAmount": 500
+                }
+            },
+            "occupancyMode": "SingleCell",
+            "sortingAnchorOffset": { "x": 0, "y": 0 },
+            "sortingLayerName": "Ground",
+            "shadowOffset": { "x": 0, "y": 0.9 },
+            "initialStage": 1,
+            "finalStage": 3,
+            "stages": [
+                {
+                    "visuals": [
+                        { "spriteName": "knotweed_stage1", "color": "#FFFFFF", "sortingOrder": 1 }
+                    ],
+                    "hasShadow": true,
+                    "shadowSize": { "x": 0.35, "y": 0.3 },
+                    "secondsToNextStage": 100,
+                    "outputs": [
+                        {
+                            "type": "Wood",
+                            "primaryResourceType": "Wood",
+                            "fullCutAmount": 1,
+                            "bareHandAmount": 1,
+                            "bareHandShakeMagnitudeMultiplier": 1.0,
+                            "toolShakeMagnitudeMultiplier": 1.65,
+                            "interactionOffset": { "x": 0, "y": 0 },
+                            "resourceRegenerationPerSecond": 0.03,
+                            "resourceRegenerationLimit": 1
+                        }
+                    ]
+                },
+                {
+                    "visuals": [
+                        { "spriteName": "knotweed_stage2", "color": "#FFFFFF", "sortingOrder": 1 }
+                    ],
+                    "hasShadow": true,
+                    "shadowSize": { "x": 0.35, "y": 0.3 },
+                    "secondsToNextStage": 100,
+                    "outputs": [
+                        {
+                            "type": "Herbs",
+                            "primaryResourceType": "Herbs",
+                            "fullCutAmount": 2,
+                            "bareHandAmount": 2,
+                            "bareHandShakeMagnitudeMultiplier": 1.0,
+                            "toolShakeMagnitudeMultiplier": 1.65,
+                            "interactionOffset": { "x": 0, "y": 0 },
+                            "resourceRegenerationPerSecond": 0.03,
+                            "resourceRegenerationLimit": 1
+                        },
+                        {
+                            "type": "Wood",
+                            "primaryResourceType": "Wood",
+                            "fullCutAmount": 1,
+                            "bareHandAmount": 1,
+                            "bareHandShakeMagnitudeMultiplier": 1.0,
+                            "toolShakeMagnitudeMultiplier": 1.65,
+                            "interactionOffset": { "x": 0, "y": 0 },
+                            "resourceRegenerationPerSecond": 0.03,
+                            "resourceRegenerationLimit": 1
+                        }
+                    ]
+                },
+                {
+                    "visuals": [
+                        { "spriteName": "knotweed_stage3", "color": "#FFFFFF", "sortingOrder": 1 }
+                    ],
+                    "hasShadow": true,
+                    "shadowSize": { "x": 0.35, "y": 0.3 },
+                    "secondsToNextStage": 100,
+                    "outputs": [
+                        {
+                            "type": "Herbs",
+                            "primaryResourceType": "Herbs",
+                            "fullCutAmount": 3,
+                            "bareHandAmount": 3,
+                            "bareHandShakeMagnitudeMultiplier": 1.0,
+                            "toolShakeMagnitudeMultiplier": 1.65,
+                            "interactionOffset": { "x": 0, "y": 0 },
+                            "resourceRegenerationPerSecond": 0.03,
+                            "resourceRegenerationLimit": 3
+                        },
+                        {
+                            "type": "Wood",
+                            "primaryResourceType": "Wood",
+                            "fullCutAmount": 1,
+                            "bareHandAmount": 1,
+                            "bareHandShakeMagnitudeMultiplier": 1.0,
+                            "toolShakeMagnitudeMultiplier": 1.65,
+                            "interactionOffset": { "x": 0, "y": 0 },
+                            "resourceRegenerationPerSecond": 0.03,
+                            "resourceRegenerationLimit": 1
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "kumquat",
+            "primaryResourceType": "Food",
+            "spawnSettings": {
+                "count": 10,
+                "edgePadding": 2,
+                "minimumSpacing": 1,
+                "placementAttemptsPerObject": 3,
+                "randomizeRotation": false,
+                "visualOffset": { "x": 0, "y": 0 },
+                "scaleRange": { "x": 0.9, "y": 1 },
+                "randomSeed": 0,
+                "runtimeSpawning": {
+                    "spawnIntervalSeconds": 14,
+                    "maximumTotalAmount": 500
+                }
+            },
+            "occupancyMode": "SingleCell",
+            "sortingAnchorOffset": { "x": 0, "y": 0 },
+            "sortingLayerName": "Ground",
+            "shadowOffset": { "x": 0, "y": 0.9 },
+            "initialStage": 1,
+            "finalStage": 3,
+            "stages": [
+                {
+                    "visuals": [
+                        { "spriteName": "kumquat_stage1", "color": "#FFFFFF", "sortingOrder": 1 }
+                    ],
+                    "hasShadow": true,
+                    "shadowSize": { "x": 0.35, "y": 0.3 },
+                    "secondsToNextStage": 100,
+                    "outputs": [
+                        {
+                            "type": "Wood",
+                            "primaryResourceType": "Wood",
+                            "fullCutAmount": 1,
+                            "bareHandAmount": 1,
+                            "bareHandShakeMagnitudeMultiplier": 1.0,
+                            "toolShakeMagnitudeMultiplier": 1.65,
+                            "interactionOffset": { "x": 0, "y": 0 },
+                            "resourceRegenerationPerSecond": 0.03,
+                            "resourceRegenerationLimit": 1
+                        }
+                    ]
+                },
+                {
+                    "visuals": [
+                        { "spriteName": "kumquat_stage2", "color": "#FFFFFF", "sortingOrder": 1 }
+                    ],
+                    "hasShadow": true,
+                    "shadowSize": { "x": 0.35, "y": 0.3 },
+                    "secondsToNextStage": 100,
+                    "outputs": [
+                        {
+                            "type": "Food",
+                            "primaryResourceType": "Food",
+                            "fullCutAmount": 2,
+                            "bareHandAmount": 2,
+                            "bareHandShakeMagnitudeMultiplier": 1.0,
+                            "toolShakeMagnitudeMultiplier": 1.65,
+                            "interactionOffset": { "x": 0, "y": 0 },
+                            "resourceRegenerationPerSecond": 0.03,
+                            "resourceRegenerationLimit": 1
+                        },
+                        {
+                            "type": "Wood",
+                            "primaryResourceType": "Wood",
+                            "fullCutAmount": 1,
+                            "bareHandAmount": 1,
+                            "bareHandShakeMagnitudeMultiplier": 1.0,
+                            "toolShakeMagnitudeMultiplier": 1.65,
+                            "interactionOffset": { "x": 0, "y": 0 },
+                            "resourceRegenerationPerSecond": 0.03,
+                            "resourceRegenerationLimit": 1
+                        }
+                    ]
+                },
+                {
+                    "visuals": [
+                        { "spriteName": "kumquat_stage3", "color": "#FFFFFF", "sortingOrder": 1 }
+                    ],
+                    "hasShadow": true,
+                    "shadowSize": { "x": 0.35, "y": 0.3 },
+                    "secondsToNextStage": 100,
+                    "outputs": [
+                        {
+                            "type": "Food",
+                            "primaryResourceType": "Food",
+                            "fullCutAmount": 3,
+                            "bareHandAmount": 3,
+                            "bareHandShakeMagnitudeMultiplier": 1.0,
+                            "toolShakeMagnitudeMultiplier": 1.65,
+                            "interactionOffset": { "x": 0, "y": 0 },
+                            "resourceRegenerationPerSecond": 0.03,
+                            "resourceRegenerationLimit": 3
+                        },
+                        {
+                            "type": "Wood",
+                            "primaryResourceType": "Wood",
+                            "fullCutAmount": 1,
+                            "bareHandAmount": 1,
+                            "bareHandShakeMagnitudeMultiplier": 1.0,
+                            "toolShakeMagnitudeMultiplier": 1.65,
+                            "interactionOffset": { "x": 0, "y": 0 },
+                            "resourceRegenerationPerSecond": 0.03,
+                            "resourceRegenerationLimit": 1
+                        }
+                    ]
+                }
+            ]
         }
     ]
 }

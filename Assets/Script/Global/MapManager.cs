@@ -197,6 +197,61 @@ public class MapManager : MonoBehaviour
         return communityStorages.ToArray();
     }
 
+    public void GetHouseWorkplaces(List<HouseWorkplace> results)
+    {
+        if (results == null)
+        {
+            Debug.LogError("A house workplace list is required to collect house storage.", this);
+            return;
+        }
+
+        results.Clear();
+        HashSet<GameObject> seenHouseObjects = new HashSet<GameObject>();
+        foreach (GameObject houseObject in completedHouseObjects.Values)
+        {
+            AddHouseWorkplace(houseObject, seenHouseObjects, results);
+        }
+
+        foreach (AvailableHouseRecord availableHouse in availableHouses)
+        {
+            if (availableHouse != null)
+            {
+                AddHouseWorkplace(
+                    availableHouse.houseObject,
+                    seenHouseObjects,
+                    results);
+            }
+        }
+
+        foreach (AvailableHouseRecord workplaceHouse in claimedWorkplaceHouses.Values)
+        {
+            if (workplaceHouse != null)
+            {
+                AddHouseWorkplace(
+                    workplaceHouse.houseObject,
+                    seenHouseObjects,
+                    results);
+            }
+        }
+    }
+
+    private static void AddHouseWorkplace(
+        GameObject houseObject,
+        ISet<GameObject> seenHouseObjects,
+        List<HouseWorkplace> results)
+    {
+        if (houseObject == null || !seenHouseObjects.Add(houseObject))
+        {
+            return;
+        }
+
+        HouseWorkplace workplace = houseObject.GetComponent<HouseWorkplace>();
+        if (workplace != null && workplace.IsInitialized)
+        {
+            results.Add(workplace);
+        }
+    }
+
     public bool TryGetNearestDroppedLoot(
         Villager villager,
         out DroppedLoot loot,
@@ -2309,7 +2364,7 @@ public class MapManager : MonoBehaviour
                     Instantiate(
                         gameOverlord.RoadTilePrefab,
                         tilePosition,
-                        Quaternion.identity,
+                        Quaternion.Euler(0f, 0f, UnityEngine.Random.Range(0f, 360f)),
                         storageObject.transform);
                 }
             }

@@ -359,6 +359,37 @@ public class Villager : Combatant
         get { return equippedItem; }
     }
 
+    public override float AttackDamage
+    {
+        get
+        {
+            return TryGetEquippedItemDefinition(out ItemDefinition definition)
+                ? definition.attackDamage
+                : base.AttackDamage;
+        }
+    }
+
+    public override float AttackRange
+    {
+        get
+        {
+            return TryGetEquippedItemDefinition(out ItemDefinition definition)
+                ? definition.attackRange
+                : base.AttackRange;
+        }
+    }
+
+    private bool TryGetEquippedItemDefinition(out ItemDefinition definition)
+    {
+        if (equippedItem.HasValue)
+        {
+            return GameData.Instance.TryGetItemDefinition(equippedItem.Value, out definition);
+        }
+
+        definition = null;
+        return false;
+    }
+
     public bool TryGetHomeCoordinates(out Vector2Int coordinates)
     {
         if (HasHome)
@@ -1026,6 +1057,10 @@ public class Villager : Combatant
         this.villagerRightArm = villagerRightArm;
         ConfigureCombatAnimation(villagerRightArm);
         handMotion = GetComponent<VillagerHandMotion>();
+        if (handMotion != null)
+        {
+            handMotion.ConfigureBodyParts(transform);
+        }
     }
 
     internal bool ConfigurePlayerCarryAnimation(
@@ -1356,6 +1391,16 @@ public class Villager : Combatant
             return false;
         }
 
+        return TryBeginCommunityStorageDeposit();
+    }
+
+    private bool TryBeginCommunityStorageDeposit()
+    {
+        if (storageTripPurpose != StorageTripPurpose.None)
+        {
+            return false;
+        }
+
         MapManager mapManager = MapManager.Instance;
         if (mapManager == null || storageSelector == null)
         {
@@ -1380,7 +1425,7 @@ public class Villager : Combatant
         return true;
     }
 
-    internal bool TryRunLootPickupOperation()
+    internal bool TryRunLootPickupOperation(ResourceType? resourceType = null)
     {
         MapManager mapManager = MapManager.Instance;
         DroppedLootSettings lootSettings = GameData.Instance.droppedLootSettings;
@@ -1389,7 +1434,8 @@ public class Villager : Combatant
             || !mapManager.TryGetNearestDroppedLoot(
                 this,
                 out DroppedLoot loot,
-                out _))
+                out _,
+                resourceType))
         {
             return false;
         }
@@ -1496,11 +1542,27 @@ public class Villager : Combatant
         PlayArmMotion(motion.GetPositions(Person.isMale), duration);
     }
 
+    internal void PlayForagingBodyMotion(JobAnimationFrameRecord[] frames, float duration)
+    {
+        PlayBodyPartMotion(frames, duration);
+    }
+
     protected override ArmMotionPoint[] GetCombatAttackMotionPositions()
     {
         return Person != null
             ? GameData.Instance.combatSettings.attackHitPositions.GetPositions(Person.isMale)
             : base.GetCombatAttackMotionPositions();
+    }
+
+    protected override bool CanTargetCombatant(Combatant target)
+    {
+        if (JobAssignment != JobType.Hunter)
+        {
+            return true;
+        }
+
+        Monster monster = target as Monster;
+        return monster != null && monster.CanBeHunted;
     }
 
     internal int GetResourceInventoryAmountForJob(ResourceType resourceType)
@@ -1730,9 +1792,20 @@ public class Villager : Combatant
         TeleportToPosition(entrancePosition, true);
     }
 
-    internal void PlayHomeWorkMotion(GenderedArmMotion motion, float duration)
+    internal void PlayHomeWorkMotion(JobAnimationFrameRecord[] frames, float duration)
     {
-        PlayArmMotion(motion.GetPositions(Person.isMale), duration);
+        PlayBodyPartMotion(frames, duration);
+    }
+
+    private void PlayBodyPartMotion(JobAnimationFrameRecord[] frames, float duration)
+    {
+        if (handMotion == null)
+        {
+            Debug.LogError("Villager work animation requires a VillagerHandMotion component.", this);
+            return;
+        }
+
+        handMotion.PlayBodyHit(frames, duration);
     }
 
     internal void PlayHouseHammerMotion()
@@ -2148,10 +2221,11 @@ public class Villager : Combatant
         if (isRestingAtHome)
         {
             float restFatigueThreshold = GetHomeRestFatigueThreshold();
+            RecoverHealth(settings.healthRecoveryPerSecond * deltaTime);
             Fatigue = Mathf.Max(
                 restFatigueThreshold,
                 Fatigue - settings.fatigueRecoveryPerSecond * deltaTime);
-            if (Fatigue <= restFatigueThreshold)
+            if (Fatigue <= restFatigueThreshold && Health >= MaximumHealth)
             {
                 isRestingAtHome = false;
                 isRestingFromWork = false;

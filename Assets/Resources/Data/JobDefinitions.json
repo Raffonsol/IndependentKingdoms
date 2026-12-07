@@ -11,16 +11,26 @@
             "gatheringPauseDurationSeconds": 1.65,
             "resourceSearchRetrySeconds": 1,
             "handMotionDurationSeconds": 0.35,
-            "handHitPositions": {
-                "male": [
-                    { "x": 1, "y": 1, "z": 160 },
-                    { "x": -0.4, "y": 1, "z": 260 }
-                ],
-                "female": [
-                    { "x": 1, "y": 1, "z": 160 },
-                    { "x": -0.4, "y": 1, "z": 260 }
-                ]
-            }
+            "workAnimationFrames": [
+                {
+                    "bodyParts": [
+                        {
+                            "name": "rightArm",
+                            "position": { "x": 1, "y": 1, "z": 0 },
+                            "rotation": 160
+                        }
+                    ]
+                },
+                {
+                    "bodyParts": [
+                        {
+                            "name": "rightArm",
+                            "position": { "x": -0.4, "y": 1, "z": 0 },
+                            "rotation": 260
+                        }
+                    ]
+                }
+            ]
         },
         {
             "jobType": "Woodwright",
@@ -44,20 +54,39 @@
                     ],
                     "outputAmount": 1,
                     "productionDurationSeconds": 30
+                },
+                {
+                    "itemType": "Spear",
+                    "inputCosts": [
+                        { "resourceType": "Wood", "amount": 1 },
+                        { "resourceType": "Stone", "amount": 1 }
+                    ],
+                    "outputAmount": 1,
+                    "productionDurationSeconds": 30
                 }
             ],
             "handMotionDurationSeconds": 0.35,
             "workMotionIntervalSeconds": 1.65,
-            "handHitPositions": {
-                "male": [
-                    { "x": 1, "y": 1, "z": 160 },
-                    { "x": -0.4, "y": 1, "z": 260 }
-                ],
-                "female": [
-                    { "x": 1, "y": 1, "z": 160 },
-                    { "x": -0.4, "y": 1, "z": 260 }
-                ]
-            }
+            "workAnimationFrames": [
+                {
+                    "bodyParts": [
+                        {
+                            "name": "rightArm",
+                            "position": { "x": 1, "y": 1, "z": 0 },
+                            "rotation": 160
+                        }
+                    ]
+                },
+                {
+                    "bodyParts": [
+                        {
+                            "name": "rightArm",
+                            "position": { "x": -0.4, "y": 1, "z": 0 },
+                            "rotation": 260
+                        }
+                    ]
+                }
+            ]
         },
         {
             "jobType": "Lumberjack",
@@ -71,16 +100,26 @@
             "gatheringPauseDurationSeconds": 1.65,
             "resourceSearchRetrySeconds": 1,
             "handMotionDurationSeconds": 0.35,
-            "handHitPositions": {
-                "male": [
-                    { "x": 1, "y": 1, "z": 160 },
-                    { "x": -0.4, "y": 1, "z": 260 }
-                ],
-                "female": [
-                    { "x": 1, "y": 1, "z": 160 },
-                    { "x": -0.4, "y": 1, "z": 260 }
-                ]
-            }
+            "workAnimationFrames": [
+                {
+                    "bodyParts": [
+                        {
+                            "name": "rightArm",
+                            "position": { "x": 1, "y": 1, "z": 0 },
+                            "rotation": 160
+                        }
+                    ]
+                },
+                {
+                    "bodyParts": [
+                        {
+                            "name": "rightArm",
+                            "position": { "x": -0.4, "y": 1, "z": 0 },
+                            "rotation": 260
+                        }
+                    ]
+                }
+            ]
         },
         {
             "jobType": "Miner",
@@ -94,16 +133,33 @@
             "gatheringPauseDurationSeconds": 1.65,
             "resourceSearchRetrySeconds": 1,
             "handMotionDurationSeconds": 0.35,
-            "handHitPositions": {
-                "male": [
-                    { "x": 1, "y": 1, "z": 160 },
-                    { "x": -0.4, "y": 1, "z": 260 }
-                ],
-                "female": [
-                    { "x": 1, "y": 1, "z": 160 },
-                    { "x": -0.4, "y": 1, "z": 260 }
-                ]
-            }
+            "workAnimationFrames": [
+                {
+                    "bodyParts": [
+                        {
+                            "name": "rightArm",
+                            "position": { "x": 1, "y": 1, "z": 0 },
+                            "rotation": 160
+                        }
+                    ]
+                },
+                {
+                    "bodyParts": [
+                        {
+                            "name": "rightArm",
+                            "position": { "x": -0.4, "y": 1, "z": 0 },
+                            "rotation": 260
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "jobType": "Hunter",
+            "workType": "Hunting",
+            "needsAnnex": false,
+            "requiredEquippedItemType": "Spear",
+            "resourceSearchRetrySeconds": 1
         },
         {
             "jobType": "Hauler",

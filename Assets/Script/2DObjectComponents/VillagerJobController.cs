@@ -71,6 +71,7 @@ public class VillagerJobController : MonoBehaviour
     private CommunityStorage haulerItemDestination;
     private VillagerItemType haulerItemType;
     private VillagerItemType? haulerCarriedItemType;
+    private Monster huntingTarget;
     private int haulerCarriedFoodAmount;
     private int haulerCarriedItemAmount;
     private GameObject lastFoodDeliveryHouse;
@@ -79,6 +80,7 @@ public class VillagerJobController : MonoBehaviour
     private bool hasPendingProductionProgress;
     private bool hasLoggedToolResourceSearchSuccess;
     private bool hasLoggedToolResourceSearchFailure;
+    private bool hasReportedNoHuntablePrey;
     private VillagerItemType pendingProductionItemType;
     private float pendingProductionProgressSeconds;
     private float pendingProductionDurationSeconds;
@@ -90,6 +92,7 @@ public class VillagerJobController : MonoBehaviour
     private float workMotionTimer;
     private float nextRequiredItemSearchTime;
     private float nextHaulerSearchTime;
+    private float nextHuntingSearchTime;
     private int pathfindingRevision = -1;
     private int availabilityRevision = -1;
     private bool isWaitingToApproachResource;
@@ -453,7 +456,8 @@ public class VillagerJobController : MonoBehaviour
             && (!GameData.Instance.CanAssignJob(job, out assignedDefinition)
                 || (assignedDefinition.workType != JobWorkType.FieldGathering
                     && assignedDefinition.workType != JobWorkType.Production
-                    && assignedDefinition.workType != JobWorkType.Hauling)))
+                    && assignedDefinition.workType != JobWorkType.Hauling
+                    && assignedDefinition.workType != JobWorkType.Hunting)))
         {
             return false;
         }
@@ -484,6 +488,9 @@ public class VillagerJobController : MonoBehaviour
         hasLoggedToolResourceSearchSuccess = false;
         hasLoggedToolResourceSearchFailure = false;
         workMotionTimer = 0f;
+        huntingTarget = null;
+        nextHuntingSearchTime = 0f;
+        hasReportedNoHuntablePrey = false;
         ClearHaulerTargets();
         ClearRequiredItemWaiting();
         return true;
@@ -528,7 +535,8 @@ public class VillagerJobController : MonoBehaviour
         }
 
         HouseWorkplace storage = GetProductiveHouseStorage();
-        if (storage != null
+        if (jobDefinition.workType != JobWorkType.Hunting
+            && storage != null
             && storage.IsFull)
         {
             StopForagingForJob();
@@ -563,9 +571,72 @@ public class VillagerJobController : MonoBehaviour
                 return UpdateProduction();
             case JobWorkType.Hauling:
                 return UpdateHaulingOperation();
+            case JobWorkType.Hunting:
+                return UpdateHuntingOperation();
             default:
                 return false;
         }
+    }
+
+    private bool UpdateHuntingOperation()
+    {
+        if (huntingTarget != null
+            && huntingTarget.IsAlive
+            && huntingTarget.isActiveAndEnabled)
+        {
+            if (villager.TryEngageCombatTarget(huntingTarget))
+            {
+                return true;
+            }
+
+            huntingTarget = null;
+            nextHuntingSearchTime = Time.time + jobDefinition.resourceSearchRetrySeconds;
+        }
+
+        huntingTarget = null;
+        if (villager.TryRunLootPickupOperation(ResourceType.Food))
+        {
+            return true;
+        }
+
+        if (Time.time < nextHuntingSearchTime)
+        {
+            return true;
+        }
+
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            nextHuntingSearchTime = Time.time + jobDefinition.resourceSearchRetrySeconds;
+            return true;
+        }
+
+        if (!Combatant.TryFindNearestHuntableMonster(
+                villager,
+                mapManager,
+                out Monster target))
+        {
+            if (!hasReportedNoHuntablePrey)
+            {
+                MessageSystem.SendVillagerMessage(
+                    villager,
+                    "I can't find any boars to hunt.");
+                hasReportedNoHuntablePrey = true;
+            }
+
+            nextHuntingSearchTime = Time.time + jobDefinition.resourceSearchRetrySeconds;
+            return true;
+        }
+
+        hasReportedNoHuntablePrey = false;
+        if (!villager.TryEngageCombatTarget(target))
+        {
+            nextHuntingSearchTime = Time.time + jobDefinition.resourceSearchRetrySeconds;
+            return true;
+        }
+
+        huntingTarget = target;
+        return true;
     }
 
     private bool UpdateHaulingOperation()
@@ -1571,7 +1642,7 @@ public class VillagerJobController : MonoBehaviour
         if (workMotionTimer <= 0f)
         {
             villager.PlayHomeWorkMotion(
-                jobDefinition.handHitPositions,
+                jobDefinition.workAnimationFrames,
                 jobDefinition.handMotionDurationSeconds);
             workMotionTimer = jobDefinition.workMotionIntervalSeconds;
         }
@@ -2581,11 +2652,18 @@ public class VillagerJobController : MonoBehaviour
             return true;
         }
 
-        villager.PlayForagingMotion(
-            isForagerJob ? jobDefinition.handHitPositions : settings.handHitPositions,
-            isForagerJob
-                ? jobDefinition.handMotionDurationSeconds
-                : settings.handMotionDurationSeconds);
+        if (isForagerJob)
+        {
+            villager.PlayForagingBodyMotion(
+                jobDefinition.workAnimationFrames,
+                jobDefinition.handMotionDurationSeconds);
+        }
+        else
+        {
+            villager.PlayForagingMotion(
+                settings.handHitPositions,
+                settings.handMotionDurationSeconds);
+        }
         bool hasRequiredToolForCurrentGather = requiresEquippedTool
             && villager.EquippedItem == jobDefinition.requiredEquippedItemType
             && villager.CanUseEquippedToolForResource(foragingResourceType);

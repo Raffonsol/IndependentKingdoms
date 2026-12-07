@@ -40,6 +40,7 @@ public enum UIValueType
     AdultPopulation,
     ChildPopulation,
     Happiness,
+    CommunityStorage,
 }
 
 [Serializable]
@@ -184,6 +185,7 @@ public class MonsterDataRecordCollection
 public class MonsterDefinitionRecord
 {
     public string id;
+    public bool canBeHunted;
     public float spawnWeight;
     public int maximumAmount;
     public float movementSpeed = 2f;
@@ -212,6 +214,7 @@ public class MonsterDefinitionRecord
 public class MonsterDefinition
 {
     public string id;
+    public bool canBeHunted;
     public float spawnWeight;
     public int maximumAmount;
     public float movementSpeed;
@@ -601,6 +604,7 @@ public class VillagerSettings
     public float hungerIncreasePerSecond = 1f;
     public float fatigueIncreasePerSecond = 1f;
     public float fatigueRecoveryPerSecond = 2f;
+    public float healthRecoveryPerSecond = 2f;
     public float homelessIdleFatigueRecoveryPerSecond = 0.25f;
     public float homeRestStartFatigueThreshold = 70f;
     public float homeRestFatigueThreshold = 40f;
@@ -776,6 +780,8 @@ public class ItemDefinition
     public VillagerItemType type;
     public int iconIndex;
     public string heldSpriteKey;
+    public float attackDamage;
+    public float attackRange;
     public bool hasHarvestResourceType;
     public ResourceType harvestResourceType;
 }
@@ -786,6 +792,8 @@ public class ItemDefinitionJson
     public string type;
     public int iconIndex;
     public string heldSpriteKey;
+    public float attackDamage;
+    public float attackRange;
     public string harvestResourceType;
 }
 
@@ -964,7 +972,8 @@ public enum JobWorkType
     FieldGathering,
     Production,
     Combat,
-    Hauling
+    Hauling,
+    Hunting
 }
 
 public enum HaulerTaskType
@@ -994,7 +1003,7 @@ public class JobDefinitionJson
     public float gatheringPauseDurationSeconds;
     public float resourceSearchRetrySeconds;
     public float handMotionDurationSeconds;
-    public GenderedArmMotion handHitPositions;
+    public JobAnimationFrameRecord[] workAnimationFrames;
     public float workMotionIntervalSeconds;
     public ProductionRecipeJson[] productionRecipes;
 }
@@ -1014,9 +1023,24 @@ public class JobDefinition
     public float gatheringPauseDurationSeconds;
     public float resourceSearchRetrySeconds;
     public float handMotionDurationSeconds;
-    public GenderedArmMotion handHitPositions;
+    public JobAnimationFrameRecord[] workAnimationFrames;
     public float workMotionIntervalSeconds;
     public ProductionRecipeDefinition[] productionRecipes;
+}
+
+[Serializable]
+public class JobAnimationFrameRecord
+{
+    public JobAnimationPartRecord[] bodyParts;
+}
+
+[Serializable]
+public class JobAnimationPartRecord
+{
+    public string name;
+    public ArmMotionPoint position;
+    public float rotation;
+    public string flipOnAxis;
 }
 
 [Serializable]

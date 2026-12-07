@@ -12,6 +12,7 @@ public class Monster : Combatant
     [SerializeField] private Transform monsterVisualsRoot;
 
     public string DefinitionId { get; private set; }
+    public bool CanBeHunted { get; private set; }
 
     protected override int DefaultFactionId
     {
@@ -37,6 +38,7 @@ public class Monster : Combatant
         }
 
         DefinitionId = definition.id;
+        CanBeHunted = definition.canBeHunted;
         if (!ConfigureShadow(definition.shadowSize, definition.shadowOffset))
         {
             return false;

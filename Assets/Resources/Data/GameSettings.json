@@ -150,6 +150,7 @@
         "hungerIncreasePerSecond": 0.2,
         "fatigueIncreasePerSecond": 0.1,
         "fatigueRecoveryPerSecond": 2,
+        "healthRecoveryPerSecond": 2,
         "homelessIdleFatigueRecoveryPerSecond": 0.25,
         "homeRestStartFatigueThreshold": 70,
         "homeRestFatigueThreshold": 40,

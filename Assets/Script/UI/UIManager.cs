@@ -30,6 +30,8 @@ public class UIManager : MonoBehaviour
     [SerializeField] private Sprite[] resourceIcons;
     [SerializeField] private Sprite[] itemIcons;
     [SerializeField] private Sprite populationIcon;
+    [SerializeField] private Sprite storageIcon;
+    [SerializeField] private StorageSummaryPanel storageSummaryPanel;
     [SerializeField] private GameObject skillButtonPrefab;
     [SerializeField] private RectTransform skillButtonContainer;
     [SerializeField] private Sprite[] skillIcons;
@@ -61,6 +63,8 @@ public class UIManager : MonoBehaviour
     private readonly List<Vector2> visibleIndicatorScreenPositions = new List<Vector2>();
     private readonly List<DamagePopupState> damagePopups = new List<DamagePopupState>();
     private const int InitialResourceDisplayCount = 3;
+    private const float TopBarActionButtonWidth = 120f;
+    private const float TopBarActionValueWidth = 80f;
     private bool loggedMissingVillagerIndicator;
     private bool loggedMissingVillagerCamera;
     private bool loggedMissingVillagerPlayer;
@@ -1258,7 +1262,9 @@ public class UIManager : MonoBehaviour
         container.anchorMax = new Vector2(0f, 1f);
         container.pivot = new Vector2(0f, 1f);
         container.anchoredPosition = new Vector2(12f, -12f);
-        container.sizeDelta = new Vector2(displayCount * 112f + 112f, 40f);
+        container.sizeDelta = new Vector2(
+            displayCount * 112f + TopBarActionButtonWidth * 2f + 8f,
+            40f);
 
         HorizontalLayoutGroup containerLayout = containerObject.AddComponent<HorizontalLayoutGroup>();
         containerLayout.childAlignment = TextAnchor.MiddleLeft;
@@ -1286,7 +1292,104 @@ public class UIManager : MonoBehaviour
             CreateResourceDisplay(container, resource.type, icon);
         }
 
+        CreateStorageDisplay(container);
         CreatePopulationDisplay(container);
+    }
+
+    private void CreateStorageDisplay(Transform parent)
+    {
+        if (storageIcon == null)
+        {
+            Debug.LogError("A storage icon must be assigned in the UIManager.", this);
+            return;
+        }
+
+        if (storageSummaryPanel == null
+            || !TryGetPanelIndex(storageSummaryPanel.gameObject, out int panelIndex))
+        {
+            Debug.LogError(
+                "The storage summary panel must be registered in UIManager.panels.",
+                this);
+            return;
+        }
+
+        GameObject rowObject = new GameObject(
+            "CommunityStorage",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image),
+            typeof(Button),
+            typeof(LayoutElement),
+            typeof(UIButton));
+        RectTransform rowTransform = rowObject.GetComponent<RectTransform>();
+        rowTransform.SetParent(parent, false);
+        rowTransform.sizeDelta = new Vector2(TopBarActionButtonWidth, 36f);
+
+        HorizontalLayoutGroup rowLayoutGroup = rowObject.AddComponent<HorizontalLayoutGroup>();
+        rowLayoutGroup.childAlignment = TextAnchor.MiddleLeft;
+        rowLayoutGroup.spacing = 6f;
+        rowLayoutGroup.childControlWidth = false;
+        rowLayoutGroup.childControlHeight = false;
+        rowLayoutGroup.childForceExpandWidth = false;
+        rowLayoutGroup.childForceExpandHeight = false;
+
+        Image background = rowObject.GetComponent<Image>();
+        background.color = Color.white;
+        Button button = rowObject.GetComponent<Button>();
+        button.targetGraphic = background;
+        ColorBlock colors = button.colors;
+        colors.normalColor = new Color(1f, 1f, 1f, 0.08f);
+        colors.highlightedColor = new Color(1f, 1f, 1f, 0.2f);
+        colors.pressedColor = new Color(1f, 1f, 1f, 0.3f);
+        button.colors = colors;
+        rowObject.GetComponent<UIButton>().ConfigurePanelToggle(panelIndex);
+
+        LayoutElement rowLayout = rowObject.GetComponent<LayoutElement>();
+        rowLayout.preferredWidth = TopBarActionButtonWidth;
+        rowLayout.preferredHeight = 36f;
+
+        GameObject iconObject = new GameObject(
+            "Icon",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image),
+            typeof(LayoutElement));
+        RectTransform iconTransform = iconObject.GetComponent<RectTransform>();
+        iconTransform.SetParent(rowTransform, false);
+        iconTransform.sizeDelta = new Vector2(28f, 28f);
+        Image iconImage = iconObject.GetComponent<Image>();
+        iconImage.sprite = storageIcon;
+        iconImage.preserveAspect = true;
+        iconImage.raycastTarget = false;
+        LayoutElement iconLayout = iconObject.GetComponent<LayoutElement>();
+        iconLayout.preferredWidth = 28f;
+        iconLayout.preferredHeight = 28f;
+
+        GameObject valueObject = new GameObject(
+            "Value",
+            typeof(RectTransform),
+            typeof(TextMeshProUGUI),
+            typeof(UITextValue),
+            typeof(LayoutElement));
+        RectTransform valueTransform = valueObject.GetComponent<RectTransform>();
+        valueTransform.SetParent(rowTransform, false);
+        valueTransform.sizeDelta = new Vector2(TopBarActionValueWidth, 32f);
+
+        TextMeshProUGUI valueText = valueObject.GetComponent<TextMeshProUGUI>();
+        valueText.font = TMP_Settings.defaultFontAsset;
+        valueText.fontSize = 17f;
+        valueText.alignment = TextAlignmentOptions.MidlineLeft;
+        valueText.color = Color.white;
+        valueText.raycastTarget = false;
+
+        LayoutElement valueLayout = valueObject.GetComponent<LayoutElement>();
+        valueLayout.preferredWidth = TopBarActionValueWidth;
+        valueLayout.preferredHeight = 32f;
+
+        valueObject.GetComponent<UITextValue>().SetValueDefinition(new UIValueDefinition
+        {
+            type = UIValueType.CommunityStorage
+        });
     }
 
     private void CreatePopulationDisplay(Transform parent)
@@ -1300,7 +1403,7 @@ public class UIManager : MonoBehaviour
             typeof(LayoutElement));
         RectTransform rowTransform = rowObject.GetComponent<RectTransform>();
         rowTransform.SetParent(parent, false);
-        rowTransform.sizeDelta = new Vector2(104f, 36f);
+        rowTransform.sizeDelta = new Vector2(TopBarActionButtonWidth, 36f);
 
         HorizontalLayoutGroup rowLayoutGroup = rowObject.AddComponent<HorizontalLayoutGroup>();
         rowLayoutGroup.childAlignment = TextAnchor.MiddleLeft;
@@ -1323,7 +1426,7 @@ public class UIManager : MonoBehaviour
         button.onClick.AddListener(ShowVillagerInfoPanel);
 
         LayoutElement rowLayout = rowObject.GetComponent<LayoutElement>();
-        rowLayout.preferredWidth = 104f;
+        rowLayout.preferredWidth = TopBarActionButtonWidth;
         rowLayout.preferredHeight = 36f;
 
         GameObject iconObject = new GameObject(
@@ -1356,7 +1459,7 @@ public class UIManager : MonoBehaviour
             typeof(LayoutElement));
         RectTransform valueTransform = valueObject.GetComponent<RectTransform>();
         valueTransform.SetParent(rowTransform, false);
-        valueTransform.sizeDelta = new Vector2(64f, 32f);
+        valueTransform.sizeDelta = new Vector2(TopBarActionValueWidth, 32f);
 
         TextMeshProUGUI valueText = valueObject.GetComponent<TextMeshProUGUI>();
         valueText.font = TMP_Settings.defaultFontAsset;
@@ -1366,7 +1469,7 @@ public class UIManager : MonoBehaviour
         valueText.raycastTarget = false;
 
         LayoutElement valueLayout = valueObject.GetComponent<LayoutElement>();
-        valueLayout.preferredWidth = 64f;
+        valueLayout.preferredWidth = TopBarActionValueWidth;
         valueLayout.preferredHeight = 32f;
 
         valueObject.GetComponent<UITextValue>().SetValueDefinition(new UIValueDefinition
@@ -1454,6 +1557,12 @@ public class UIManager : MonoBehaviour
         }
 
         panel.SetActive(!panel.activeSelf);
+        if (panel.activeSelf
+            && storageSummaryPanel != null
+            && panel == storageSummaryPanel.gameObject)
+        {
+            storageSummaryPanel.Refresh();
+        }
     }
 
     public bool TryGetPanelIndex(GameObject panelObject, out int panelIndex)

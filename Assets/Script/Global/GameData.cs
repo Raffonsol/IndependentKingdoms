@@ -618,6 +618,12 @@ public class GameData
                     return new JobDefinition[0];
                 }
 
+                if ((jobType == JobType.Hunter) != (workType == JobWorkType.Hunting))
+                {
+                    Debug.LogError("Hunter must use the Hunting work type, and vice versa.");
+                    return new JobDefinition[0];
+                }
+
                 if (workType == JobWorkType.FieldGathering)
                 {
                     if (record.harvestAmount <= 0
@@ -625,12 +631,12 @@ public class GameData
                         || !IsFiniteNonNegative(record.gatheringPauseDurationSeconds)
                         || !IsFinitePositive(record.resourceSearchRetrySeconds)
                         || !IsFinitePositive(record.handMotionDurationSeconds)
-                        || !AreValidGenderedArmMotionPoints(record.handHitPositions)
+                        || !AreValidJobAnimationFrames(record.workAnimationFrames)
                         || record.resourceTypes == null)
                     {
                         Debug.LogError(
                             "Field-gathering job '" + jobType
-                            + "' has invalid settings or is missing male/female hand-motion positions.");
+                            + "' has invalid settings or work-animation frames.");
                         return new JobDefinition[0];
                     }
 
@@ -702,7 +708,7 @@ public class GameData
                     definition.gatheringPauseDurationSeconds = record.gatheringPauseDurationSeconds;
                     definition.resourceSearchRetrySeconds = record.resourceSearchRetrySeconds;
                     definition.handMotionDurationSeconds = record.handMotionDurationSeconds;
-                    definition.handHitPositions = record.handHitPositions;
+                    definition.workAnimationFrames = record.workAnimationFrames;
                 }
                 else if (workType == JobWorkType.Production)
                 {
@@ -711,11 +717,11 @@ public class GameData
                         || !IsFinitePositive(record.handMotionDurationSeconds)
                         || !IsFinitePositive(record.workMotionIntervalSeconds)
                         || record.workMotionIntervalSeconds < record.handMotionDurationSeconds
-                        || !AreValidGenderedArmMotionPoints(record.handHitPositions))
+                        || !AreValidJobAnimationFrames(record.workAnimationFrames))
                     {
                         Debug.LogError(
                             "Production job '" + jobType
-                            + "' has invalid input/output or is missing male/female hand-motion positions.");
+                            + "' has invalid input/output or work-animation frames.");
                         return new JobDefinition[0];
                     }
 
@@ -796,8 +802,27 @@ public class GameData
 
                     definition.productionRecipes = recipes;
                     definition.handMotionDurationSeconds = record.handMotionDurationSeconds;
-                    definition.handHitPositions = record.handHitPositions;
+                    definition.workAnimationFrames = record.workAnimationFrames;
                     definition.workMotionIntervalSeconds = record.workMotionIntervalSeconds;
+                }
+                else if (workType == JobWorkType.Hunting)
+                {
+                    if (record.needsAnnex
+                        || !IsFinitePositive(record.resourceSearchRetrySeconds)
+                        || !TryParseEnumName(
+                            record.requiredEquippedItemType,
+                            out VillagerItemType requiredItemType)
+                        || requiredItemType != VillagerItemType.Spear)
+                    {
+                        Debug.LogError(
+                            "Hunter must require a Spear, not need an annex, and define a positive search retry.");
+                        return new JobDefinition[0];
+                    }
+
+                    definition.requiresEquippedItem = true;
+                    definition.requiredEquippedItemType = requiredItemType;
+                    definition.resourceSearchRetrySeconds = record.resourceSearchRetrySeconds;
+                    definition.productionRecipes = new ProductionRecipeDefinition[0];
                 }
                 else if (workType == JobWorkType.Combat)
                 {
@@ -1428,6 +1453,7 @@ public class GameData
                 MonsterDefinition definition = new MonsterDefinition
                 {
                     id = record.id,
+                    canBeHunted = record.canBeHunted,
                     spawnWeight = record.spawnWeight,
                     maximumAmount = record.maximumAmount,
                     movementSpeed = record.movementSpeed,
@@ -1488,6 +1514,14 @@ public class GameData
                 }
 
                 definition.deathDrops = deathDrops;
+                if (definition.canBeHunted
+                    && !HasResourceDrop(deathDrops, ResourceType.Food))
+                {
+                    Debug.LogError(
+                        "Huntable monster '" + record.id + "' must drop Food.");
+                    return new MonsterDataCollection();
+                }
+
                 if (!AreOptionalLoadedSpritesValid(definition.faceSprites)
                     || !AreLoadedSpritesValid(definition.torsoSprites)
                     || !AreLoadedSpritesValid(definition.frontLegSprites)
@@ -1681,6 +1715,29 @@ public class GameData
         return spriteNames == null || spriteNames.Length == 0
             ? new Sprite[0]
             : LoadMonsterSprites(spriteNames, monsterId, fieldName);
+    }
+
+    private static bool HasResourceDrop(
+        MonsterLootDropDefinition[] drops,
+        ResourceType resourceType)
+    {
+        if (drops == null)
+        {
+            return false;
+        }
+
+        foreach (MonsterLootDropDefinition drop in drops)
+        {
+            if (drop != null
+                && drop.isResource
+                && drop.resourceType == resourceType
+                && drop.maximumAmount > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool TryConvertMonsterLootDrops(
@@ -2188,6 +2245,15 @@ public class GameData
                     return new ItemDefinition[0];
                 }
 
+                if (!IsFinitePositive(jsonDefinition.attackDamage)
+                    || !IsFinitePositive(jsonDefinition.attackRange))
+                {
+                    Debug.LogError(
+                        "Item definition for " + itemType
+                        + " must define positive finite attack damage and range.");
+                    return new ItemDefinition[0];
+                }
+
                 string heldSpriteKey = jsonDefinition.heldSpriteKey == null
                     ? null
                     : jsonDefinition.heldSpriteKey.Trim();
@@ -2216,6 +2282,8 @@ public class GameData
                     type = itemType,
                     iconIndex = jsonDefinition.iconIndex,
                     heldSpriteKey = heldSpriteKey,
+                    attackDamage = jsonDefinition.attackDamage,
+                    attackRange = jsonDefinition.attackRange,
                     hasHarvestResourceType = hasHarvestResourceType,
                     harvestResourceType = harvestResourceType
                 };
@@ -2947,21 +3015,27 @@ public class GameData
             }
 
             Array resourceTypes = Enum.GetValues(typeof(ResourceType));
-            if (jsonSettings.playerSettings.initialResourceAmounts == null
-                || jsonSettings.playerSettings.initialResourceAmounts.Length != resourceTypes.Length)
+            ResourceInitialAmount[] initialResourceAmounts =
+                new ResourceInitialAmount[resourceTypes.Length];
+            bool[] foundInitialAmounts = new bool[resourceTypes.Length];
+            for (int index = 0; index < resourceTypes.Length; index++)
             {
-                Debug.LogError(
-                    "Player settings must define one initial resource amount per ResourceType.");
-                return new GameSettingsCollection();
+                ResourceType resourceType = (ResourceType)resourceTypes.GetValue(index);
+                initialResourceAmounts[index] = new ResourceInitialAmount
+                {
+                    type = resourceType,
+                    initialAmount = 0
+                };
             }
 
-            ResourceInitialAmount[] initialResourceAmounts =
-                new ResourceInitialAmount[jsonSettings.playerSettings.initialResourceAmounts.Length];
-            bool[] foundInitialAmounts = new bool[resourceTypes.Length];
-            for (int index = 0; index < jsonSettings.playerSettings.initialResourceAmounts.Length; index++)
+            ResourceInitialAmountRecord[] configuredInitialAmounts =
+                jsonSettings.playerSettings.initialResourceAmounts;
+            for (int index = 0;
+                configuredInitialAmounts != null && index < configuredInitialAmounts.Length;
+                index++)
             {
                 ResourceInitialAmountRecord record =
-                    jsonSettings.playerSettings.initialResourceAmounts[index];
+                    configuredInitialAmounts[index];
                 if (record == null
                     || !TryParseEnumName(record.type, out ResourceType resourceType)
                     || record.initialAmount < 0)
@@ -2981,7 +3055,7 @@ public class GameData
                 }
 
                 foundInitialAmounts[resourceIndex] = true;
-                initialResourceAmounts[index] = new ResourceInitialAmount
+                initialResourceAmounts[resourceIndex] = new ResourceInitialAmount
                 {
                     type = resourceType,
                     initialAmount = record.initialAmount
@@ -3289,6 +3363,7 @@ public class GameData
                 || villagerSettings.hungerIncreasePerSecond <= 0f
                 || villagerSettings.fatigueIncreasePerSecond <= 0f
                 || villagerSettings.fatigueRecoveryPerSecond <= 0f
+                || !IsFinitePositive(villagerSettings.healthRecoveryPerSecond)
                 || villagerSettings.homelessIdleFatigueRecoveryPerSecond < 0f
                 || villagerSettings.homeRestStartFatigueThreshold
                     <= villagerSettings.homeRestFatigueThreshold
@@ -3459,6 +3534,43 @@ public class GameData
                 || float.IsNaN(point.z) || float.IsInfinity(point.z))
             {
                 return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool AreValidJobAnimationFrames(JobAnimationFrameRecord[] frames)
+    {
+        if (frames == null || frames.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (JobAnimationFrameRecord frame in frames)
+        {
+            if (frame == null || frame.bodyParts == null || frame.bodyParts.Length == 0)
+            {
+                return false;
+            }
+
+            foreach (JobAnimationPartRecord part in frame.bodyParts)
+            {
+                if (part == null
+                    || string.IsNullOrWhiteSpace(part.name)
+                    || (part.position == null && part.rotation == 0f
+                        && string.IsNullOrEmpty(part.flipOnAxis))
+                    || (part.position != null
+                        && (!IsFinite(part.position.x)
+                            || !IsFinite(part.position.y)
+                            || !IsFinite(part.position.z)))
+                    || !IsFinite(part.rotation)
+                    || (!string.IsNullOrEmpty(part.flipOnAxis)
+                        && part.flipOnAxis != "x"
+                        && part.flipOnAxis != "y"))
+                {
+                    return false;
+                }
             }
         }
 

@@ -7,7 +7,7 @@ public class UITextValue : MonoBehaviour
     [SerializeField] private UIValueDefinition valueDefinition = new UIValueDefinition();
 
     private TMP_Text valueText;
-    private int lastValue;
+    private string lastDisplayValue;
     private bool hasLastValue;
 
     private void Awake()
@@ -24,6 +24,29 @@ public class UITextValue : MonoBehaviour
     {
         if (valueDefinition == null)
         {
+            return;
+        }
+
+        if (valueDefinition.type == UIValueType.CommunityStorage)
+        {
+            MapManager mapManager = MapManager.Instance;
+            if (mapManager == null)
+            {
+                return;
+            }
+
+            int maximumStorage = 0;
+            foreach (CommunityStorage storage in mapManager.CommunityStorages)
+            {
+                if (storage != null && storage.IsInitialized)
+                {
+                    maximumStorage += storage.Capacity;
+                }
+            }
+
+            SetDisplayValue(
+                mapManager.GetCommunityStorageTotalAmount()
+                + "/" + maximumStorage);
             return;
         }
 
@@ -50,13 +73,18 @@ public class UITextValue : MonoBehaviour
             return;
         }
 
-        if (hasLastValue && currentValue == lastValue)
+        SetDisplayValue(currentValue.ToString());
+    }
+
+    private void SetDisplayValue(string value)
+    {
+        if (hasLastValue && value == lastDisplayValue)
         {
             return;
         }
 
-        valueText.text = currentValue.ToString();
-        lastValue = currentValue;
+        valueText.text = value;
+        lastDisplayValue = value;
         hasLastValue = true;
     }
 
@@ -64,5 +92,6 @@ public class UITextValue : MonoBehaviour
     {
         valueDefinition = definition;
         hasLastValue = false;
+        lastDisplayValue = null;
     }
 }

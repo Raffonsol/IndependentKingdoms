@@ -386,7 +386,8 @@ public class VillagerInfoPanel : MonoBehaviour
         return gameData.CanAssignJob(job, out JobDefinition definition)
             && (definition.workType == JobWorkType.FieldGathering
                 || definition.workType == JobWorkType.Production
-                || definition.workType == JobWorkType.Hauling);
+                || definition.workType == JobWorkType.Hauling
+                || definition.workType == JobWorkType.Hunting);
     }
 
     private static string GetVillagerName(Villager villager)

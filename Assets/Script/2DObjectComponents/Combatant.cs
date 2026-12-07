@@ -429,12 +429,12 @@ public abstract class Combatant : Mover
         get { return combatSettings != null ? combatSettings.maximumHealth : 0f; }
     }
 
-    public float AttackDamage
+    public virtual float AttackDamage
     {
         get { return combatSettings != null ? combatSettings.attackDamage : 0f; }
     }
 
-    public float AttackRange
+    public virtual float AttackRange
     {
         get { return combatSettings != null ? combatSettings.attackRange : 0f; }
     }
@@ -532,7 +532,10 @@ public abstract class Combatant : Mover
             return;
         }
 
-        if (currentTarget != null && (!currentTarget.IsAlive || !currentTarget.isActiveAndEnabled))
+        if (currentTarget != null
+            && (!currentTarget.IsAlive
+                || !currentTarget.isActiveAndEnabled
+                || !CanTargetCombatant(currentTarget)))
         {
             ReleaseCombatEncounter();
             currentTarget = null;
@@ -668,6 +671,22 @@ public abstract class Combatant : Mover
         return true;
     }
 
+    internal void RecoverHealth(float amount)
+    {
+        if (float.IsNaN(amount) || float.IsInfinity(amount) || amount < 0f)
+        {
+            Debug.LogError("Cannot recover combatant health by an invalid amount.", this);
+            return;
+        }
+
+        if (!IsAlive || amount == 0f || health >= MaximumHealth)
+        {
+            return;
+        }
+
+        health = Mathf.Min(MaximumHealth, health + amount);
+    }
+
     public void ConfigureCombatAnimation(Transform combatantArm)
     {
         if (combatantArm == null)
@@ -783,7 +802,9 @@ public abstract class Combatant : Mover
                 continue;
             }
 
-            if (candidate == this || candidate.factionId == factionId)
+            if (candidate == this
+                || candidate.factionId == factionId
+                || !CanTargetCombatant(candidate))
             {
                 continue;
             }
@@ -860,7 +881,90 @@ public abstract class Combatant : Mover
             && target != this
             && target.IsAlive
             && target.isActiveAndEnabled
-            && target.factionId != factionId;
+            && target.factionId != factionId
+            && CanTargetCombatant(target);
+    }
+
+    protected virtual bool CanTargetCombatant(Combatant target)
+    {
+        return true;
+    }
+
+    internal bool TryEngageCombatTarget(Combatant target)
+    {
+        if ((IsCowardVillager && !IsAssignedHunterTarget(target))
+            || !IsValidEnemy(target))
+        {
+            return false;
+        }
+
+        EngageTarget(target, true);
+        return currentTarget == target;
+    }
+
+    private bool IsAssignedHunterTarget(Combatant target)
+    {
+        Villager villager = this as Villager;
+        Monster monster = target as Monster;
+        return villager != null
+            && villager.JobAssignment == JobType.Hunter
+            && monster != null
+            && monster.CanBeHunted;
+    }
+
+    internal static bool TryFindNearestHuntableMonster(
+        Villager hunter,
+        MapManager mapManager,
+        out Monster monster)
+    {
+        monster = null;
+        if (hunter == null
+            || !hunter.IsAlive
+            || !hunter.isActiveAndEnabled
+            || mapManager == null
+            || mapManager.GridCellSize <= 0f)
+        {
+            return false;
+        }
+
+        float nearestDistanceSquared = float.PositiveInfinity;
+        float attackApproachDistance = hunter.AttackRange + mapManager.GridCellSize;
+        for (int index = activeCombatants.Count - 1; index >= 0; index--)
+        {
+            Combatant combatant = activeCombatants[index];
+            if (combatant == null || !combatant.IsAlive || !combatant.isActiveAndEnabled)
+            {
+                activeCombatants.RemoveAt(index);
+                continue;
+            }
+
+            Monster candidate = combatant as Monster;
+            if (candidate == null || !candidate.CanBeHunted || !hunter.IsValidEnemy(candidate))
+            {
+                continue;
+            }
+
+            if (!mapManager.TryFindPath(
+                    hunter.transform.position,
+                    candidate.transform.position,
+                    attackApproachDistance,
+                    out List<Vector3> waypoints)
+                || waypoints == null
+                || waypoints.Count == 0)
+            {
+                continue;
+            }
+
+            float distanceSquared =
+                ((Vector2)candidate.transform.position - (Vector2)hunter.transform.position).sqrMagnitude;
+            if (distanceSquared < nearestDistanceSquared)
+            {
+                nearestDistanceSquared = distanceSquared;
+                monster = candidate;
+            }
+        }
+
+        return monster != null;
     }
 
     private void CallForHelp(Combatant enemy)
@@ -1043,7 +1147,7 @@ public abstract class Combatant : Mover
 
     private float GetEffectiveAttackRange(float gridCellSize)
     {
-        return combatSettings.attackRange + Mathf.Max(0f, gridCellSize);
+        return AttackRange + Mathf.Max(0f, gridCellSize);
     }
 
     private void EnsureCombatEncounter(Combatant target)
@@ -1137,7 +1241,7 @@ public abstract class Combatant : Mover
             }
 
             attackHasImpacted = true;
-            target.TakeDamage(combatSettings.attackDamage, this);
+            target.TakeDamage(AttackDamage, this);
         }
     }
 

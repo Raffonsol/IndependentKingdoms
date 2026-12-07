@@ -8,6 +8,7 @@
     "monsters": [
         {
             "id": "Boar",
+            "canBeHunted": true,
             "spawnWeight": 20,
             "maximumAmount": 20,
             "movementSpeed": 2,
@@ -150,6 +151,7 @@
         },
          {
             "id": "Skeleton",
+             "canBeHunted": false,
             "spawnWeight": 7,
             "maximumAmount": 20,
             "movementSpeed": 1.6,
