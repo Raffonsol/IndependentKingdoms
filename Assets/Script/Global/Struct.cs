@@ -391,6 +391,7 @@ public class UISettings
     public Color damagePopupColor = Color.red;
     public int messageHistoryLimit = 40;
     public int messageVisibleCount = 6;
+    public float quickMessageDurationSeconds = 5f;
 }
 
 [Serializable]
@@ -1103,7 +1104,7 @@ public enum VillagerPersonalityType
 {
     Angry, //Stops whatever they are doing when there is a chance to go for a fight
     Coward, //Avoids starting fights but defends themselves when attacked
-    Explorer, //More likely to go hunting/foraging
+    Adventurer, //More likely to go hunting/foraging
     Lazy, //Takes longer to start new actions/routines
     Helpful, //helps other villagers build their homes and upgrades
     Impatient, //Gathers resource faster, and moves slightly faster, but has less health in combat

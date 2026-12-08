@@ -3234,6 +3234,7 @@ public class GameData
                 || settings.uiSettings.messageVisibleCount <= 0
                 || settings.uiSettings.messageVisibleCount
                     > settings.uiSettings.messageHistoryLimit
+                || !IsFinitePositive(settings.uiSettings.quickMessageDurationSeconds)
                 || !IsFinite(settings.uiSettings.damagePopupColor.r)
                 || !IsFinite(settings.uiSettings.damagePopupColor.g)
                 || !IsFinite(settings.uiSettings.damagePopupColor.b)
@@ -3245,7 +3246,8 @@ public class GameData
                     + ".json must define a positive villagerIndicatorSize and uiIconScaleOnWorld, "
                     + "positive damage-popup timing, rise speed, and font size, finite damage-popup "
                     + "color and offset, a non-negative villagerIndicatorEdgeInset, and positive "
-                    + "messageHistoryLimit and messageVisibleCount no greater than the history limit.");
+                    + "messageHistoryLimit and messageVisibleCount no greater than the history limit, "
+                    + "and a positive quickMessageDurationSeconds.");
                 return new GameSettingsCollection();
             }
 

@@ -12,7 +12,8 @@
         "damagePopupFontSize": 24,
         "damagePopupColor": { "r": 1, "g": 0, "b": 0, "a": 1 },
         "messageHistoryLimit": 40,
-        "messageVisibleCount": 6
+        "messageVisibleCount": 6,
+        "quickMessageDurationSeconds": 5
     },
     "mapSettings": {
         "mapSize": { "x": 1000, "y": 1000 },

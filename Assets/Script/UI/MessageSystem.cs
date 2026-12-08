@@ -8,19 +8,31 @@ public class MessageSystem : MonoBehaviour
     private const float MessageRowHeight = 80f;
     private const float MessageRowSpacing = 8f;
 
+    private sealed class QuickMessage
+    {
+        public string text;
+        public float expiresAt;
+    }
+
     private static MessageSystem instance;
     private static Sprite uiSprite;
 
     [SerializeField] private GameObject messagePanel;
     [SerializeField] private RectTransform messageViewport;
     [SerializeField] private RectTransform messageContent;
+    [SerializeField] private RectTransform quickMessageViewport;
+    [SerializeField] private RectTransform quickMessageContent;
 
     private readonly List<string> messages = new List<string>();
     private readonly List<TMP_Text> renderedRows = new List<TMP_Text>();
+    private readonly List<QuickMessage> quickMessages = new List<QuickMessage>();
+    private readonly List<TMP_Text> quickRenderedRows = new List<TMP_Text>();
     private ScrollRect scrollRect;
     private int historyLimit;
     private int visibleMessageCount;
+    private float quickMessageDurationSeconds;
     private bool settingsReady;
+    private bool quickPreviewReady;
 
     public static MessageSystem Instance
     {
@@ -41,15 +53,49 @@ public class MessageSystem : MonoBehaviour
         if (uiSettings == null
             || uiSettings.messageHistoryLimit <= 0
             || uiSettings.messageVisibleCount <= 0
-            || uiSettings.messageVisibleCount > uiSettings.messageHistoryLimit)
+            || uiSettings.messageVisibleCount > uiSettings.messageHistoryLimit
+            || uiSettings.quickMessageDurationSeconds <= 0f
+            || float.IsNaN(uiSettings.quickMessageDurationSeconds)
+            || float.IsInfinity(uiSettings.quickMessageDurationSeconds))
         {
-            Debug.LogError("The MessageSystem requires valid message limits in GameSettings.json.", this);
+            Debug.LogError(
+                "The MessageSystem requires valid message limits and quick-message duration in GameSettings.json.",
+                this);
             return;
         }
 
         historyLimit = uiSettings.messageHistoryLimit;
         visibleMessageCount = uiSettings.messageVisibleCount;
+        quickMessageDurationSeconds = uiSettings.quickMessageDurationSeconds;
         settingsReady = true;
+    }
+
+    private void Update()
+    {
+        if (!quickPreviewReady)
+        {
+            return;
+        }
+
+        float currentTime = Time.unscaledTime;
+        bool removedExpiredMessage = false;
+        for (int index = quickMessages.Count - 1; index >= 0; index--)
+        {
+            if (quickMessages[index].expiresAt <= currentTime)
+            {
+                quickMessages.RemoveAt(index);
+                removedExpiredMessage = true;
+            }
+        }
+
+        if (removedExpiredMessage)
+        {
+            RefreshQuickMessageList();
+        }
+        else
+        {
+            UpdateQuickMessageVisibility();
+        }
     }
 
     private void Start()
@@ -62,10 +108,13 @@ public class MessageSystem : MonoBehaviour
         if (messagePanel == null
             || messageViewport == null
             || messageContent == null
-            || messageContent.parent != messageViewport)
+            || messageContent.parent != messageViewport
+            || quickMessageViewport == null
+            || quickMessageContent == null
+            || quickMessageContent.parent != quickMessageViewport)
         {
             Debug.LogError(
-                "The MessageSystem requires scene-authored panel, scroll viewport, and content references.",
+                "The MessageSystem requires scene-authored history and quick-message viewport/content references.",
                 this);
             return;
         }
@@ -74,6 +123,33 @@ public class MessageSystem : MonoBehaviour
         if (scrollView == null)
         {
             Debug.LogError("The message viewport must be inside a scene-authored scroll view.", this);
+            return;
+        }
+
+        RectTransform quickMessageAnchor = quickMessageViewport.parent as RectTransform;
+        RectTransform quickMessagePanel = quickMessageAnchor != null
+            ? quickMessageAnchor.parent as RectTransform
+            : null;
+        RectTransform messagePanelParent = messagePanel.transform.parent as RectTransform;
+        if (quickMessageAnchor == null
+            || quickMessagePanel == null
+            || quickMessagePanel == messagePanel.transform
+            || messagePanelParent == null
+            || quickMessagePanel.parent != messagePanelParent)
+        {
+            Debug.LogError(
+                "The quick-message viewport must mirror the scene-authored Messages panel hierarchy.",
+                this);
+            return;
+        }
+
+        if (quickMessageViewport.GetComponent<RectMask2D>() == null
+            || quickMessageContent.GetComponent<VerticalLayoutGroup>() == null
+            || quickMessageContent.GetComponent<ContentSizeFitter>() == null)
+        {
+            Debug.LogError(
+                "The quick-message viewport requires a scene-authored RectMask2D, layout, and content-size components.",
+                this);
             return;
         }
 
@@ -120,9 +196,14 @@ public class MessageSystem : MonoBehaviour
         messageViewport.SetSizeWithCurrentAnchors(
             RectTransform.Axis.Vertical,
             viewportHeight);
+        quickMessageViewport.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Vertical,
+            viewportHeight);
 
         messagePanel.SetActive(false);
+        quickPreviewReady = true;
         RefreshMessageList();
+        RefreshQuickMessageList();
     }
 
     private void OnDestroy()
@@ -208,9 +289,16 @@ public class MessageSystem : MonoBehaviour
             return;
         }
 
-        messages.Add(message.Trim());
+        string normalizedMessage = message.Trim();
+        messages.Add(normalizedMessage);
+        quickMessages.Add(new QuickMessage
+        {
+            text = normalizedMessage,
+            expiresAt = Time.unscaledTime + quickMessageDurationSeconds
+        });
         TrimHistory();
         RefreshMessageList();
+        RefreshQuickMessageList();
     }
 
     private void TrimHistory()
@@ -230,30 +318,7 @@ public class MessageSystem : MonoBehaviour
 
         while (renderedRows.Count < messages.Count)
         {
-            GameObject rowObject = new GameObject(
-                "MessageRow",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(TextMeshProUGUI),
-                typeof(LayoutElement));
-            RectTransform rowRect = rowObject.GetComponent<RectTransform>();
-            rowRect.SetParent(messageContent, false);
-            rowRect.sizeDelta = new Vector2(0f, MessageRowHeight);
-
-            LayoutElement rowLayout = rowObject.GetComponent<LayoutElement>();
-            rowLayout.minHeight = MessageRowHeight;
-            rowLayout.preferredHeight = MessageRowHeight;
-            rowLayout.flexibleWidth = 1f;
-
-            TextMeshProUGUI rowText = rowObject.GetComponent<TextMeshProUGUI>();
-            rowText.font = TMP_Settings.defaultFontAsset;
-            rowText.fontSize = 17f;
-            rowText.color = new Color(0.92f, 0.94f, 0.96f, 1f);
-            rowText.alignment = TextAlignmentOptions.MidlineLeft;
-            rowText.textWrappingMode = TextWrappingModes.Normal;
-            rowText.overflowMode = TextOverflowModes.Ellipsis;
-            rowText.raycastTarget = false;
-            renderedRows.Add(rowText);
+            renderedRows.Add(CreateMessageRow(messageContent));
         }
 
         while (renderedRows.Count > messages.Count)
@@ -274,6 +339,93 @@ public class MessageSystem : MonoBehaviour
         {
             scrollRect.verticalNormalizedPosition = 0f;
         }
+    }
+
+    private TMP_Text CreateMessageRow(RectTransform parent)
+    {
+        GameObject rowObject = new GameObject(
+            "MessageRow",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(TextMeshProUGUI),
+            typeof(LayoutElement));
+        RectTransform rowRect = rowObject.GetComponent<RectTransform>();
+        rowRect.SetParent(parent, false);
+        rowRect.sizeDelta = new Vector2(0f, MessageRowHeight);
+
+        LayoutElement rowLayout = rowObject.GetComponent<LayoutElement>();
+        rowLayout.minHeight = MessageRowHeight;
+        rowLayout.preferredHeight = MessageRowHeight;
+        rowLayout.flexibleWidth = 1f;
+
+        TextMeshProUGUI rowText = rowObject.GetComponent<TextMeshProUGUI>();
+        rowText.font = TMP_Settings.defaultFontAsset;
+        rowText.fontSize = 17f;
+        rowText.color = new Color(0.92f, 0.94f, 0.96f, 1f);
+        rowText.alignment = TextAlignmentOptions.MidlineLeft;
+        rowText.textWrappingMode = TextWrappingModes.Normal;
+        rowText.overflowMode = TextOverflowModes.Ellipsis;
+        rowText.raycastTarget = false;
+        return rowText;
+    }
+
+    private void RefreshQuickMessageList()
+    {
+        if (!quickPreviewReady)
+        {
+            return;
+        }
+
+        while (quickRenderedRows.Count < quickMessages.Count)
+        {
+            quickRenderedRows.Add(CreateMessageRow(quickMessageContent));
+        }
+
+        while (quickRenderedRows.Count > quickMessages.Count)
+        {
+            int lastIndex = quickRenderedRows.Count - 1;
+            TMP_Text row = quickRenderedRows[lastIndex];
+            quickRenderedRows.RemoveAt(lastIndex);
+            row.gameObject.SetActive(false);
+            Destroy(row.gameObject);
+        }
+
+        for (int index = 0; index < quickRenderedRows.Count; index++)
+        {
+            quickRenderedRows[index].text = quickMessages[index].text;
+        }
+
+        bool wasVisible = quickMessageViewport.gameObject.activeSelf;
+        UpdateQuickMessageVisibility();
+        if (wasVisible && quickMessageViewport.gameObject.activeSelf)
+        {
+            RefreshQuickMessageLayout();
+        }
+    }
+
+    private void UpdateQuickMessageVisibility()
+    {
+        bool shouldBeVisible = quickMessages.Count > 0 && !messagePanel.activeSelf;
+        if (quickMessageViewport.gameObject.activeSelf == shouldBeVisible)
+        {
+            return;
+        }
+
+        quickMessageViewport.gameObject.SetActive(shouldBeVisible);
+        if (shouldBeVisible)
+        {
+            RefreshQuickMessageLayout();
+        }
+    }
+
+    private void RefreshQuickMessageLayout()
+    {
+        LayoutRebuilder.ForceRebuildLayoutImmediate(quickMessageContent);
+        Canvas.ForceUpdateCanvases();
+
+        Vector2 contentPosition = quickMessageContent.anchoredPosition;
+        contentPosition.y = quickMessageContent.rect.height - quickMessageViewport.rect.height;
+        quickMessageContent.anchoredPosition = contentPosition;
     }
 
     private static Sprite GetUiSprite()

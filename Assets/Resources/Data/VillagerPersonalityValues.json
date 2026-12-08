@@ -9,11 +9,11 @@
     {
       "type": "Coward",
       "chance": 30,
-      "incompatibleWith": ["Angry", "Explorer"],
+      "incompatibleWith": ["Angry", "Adventurer"],
       "description": "Does not join fights or attack detected enemies, but fights back when attacked"
     },
     {
-      "type": "Explorer",
+      "type": "Adventurer",
       "chance": 30,
       "incompatibleWith": ["Coward", "Lazy"],
       "description": "More likely to go hunting/foraging"
@@ -21,7 +21,7 @@
     {
       "type": "Lazy",
       "chance": 30,
-      "incompatibleWith": ["Angry", "Explorer", "Helpful", "Perfectionist"],
+      "incompatibleWith": ["Angry", "Adventurer", "Helpful", "Perfectionist"],
       "description": "Takes longer to start new actions/routines"
     },
     {
