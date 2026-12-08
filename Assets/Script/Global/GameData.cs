@@ -624,6 +624,14 @@ public class GameData
                     return new JobDefinition[0];
                 }
 
+                if ((jobType == JobType.Explorer) != (workType == JobWorkType.Exploration)
+                    || (workType == JobWorkType.Exploration && record.needsAnnex))
+                {
+                    Debug.LogError(
+                        "Explorer must use the Exploration work type and cannot require an annex.");
+                    return new JobDefinition[0];
+                }
+
                 if (workType == JobWorkType.FieldGathering)
                 {
                     if (record.harvestAmount <= 0
@@ -839,6 +847,12 @@ public class GameData
                 }
 
                 definitions[index] = definition;
+            }
+
+            if (!foundJobTypes[Convert.ToInt32(JobType.Explorer)])
+            {
+                Debug.LogError("Job definitions must include the Explorer job.");
+                return new JobDefinition[0];
             }
 
             return definitions;
@@ -3359,6 +3373,7 @@ public class GameData
 
             VillagerSettings villagerSettings = settings.villagerSettings;
             if (villagerSettings.idleBehaviorDuration <= 0f
+                || villagerSettings.explorationRadiusCells <= 0
                 || villagerSettings.combatHelpCallRangeCells < 0
                 || villagerSettings.roadDetectionDistance < 0f
                 || villagerSettings.roadSearchDistance < villagerSettings.roadDetectionDistance
@@ -3446,7 +3461,8 @@ public class GameData
                 || !AreValidGenderedArmMotionPoints(villagerSettings.handHitPositions))
             {
                 Debug.LogError(
-                    "Villager settings contain an invalid combat help-call range, movement, fatigue, housing-search, "
+                    "Villager settings contain an invalid exploration radius, combat help-call range, movement, "
+                    + "fatigue, housing-search, "
                     + "resource-search retry, path-failure stuck duration, "
                     + "required-item wait priority/interruptibility, gender-specific gathering, "
                     + "resource-holding values, or player-carry animation frames.");

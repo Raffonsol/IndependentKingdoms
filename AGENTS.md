@@ -98,6 +98,7 @@ Currently loaded data:
 
 The project goal is for gameplay rules and tunable values to be JSON-backed and loaded through `GameData`. Inspector fields should be limited to prefab references and debug-only controls. When adding or changing systems:
 
+- Do not add save migration or backward-compatibility logic for older save formats unless explicitly requested. Save-schema changes may cause older saves to fail validation or loading; report the error clearly rather than migrating them.
 - Put gameplay and balance values (for example map size and tree generation, resource type/amount, camera controls, villager behavior timings/speeds, button action/ID, and UI behavior settings) in a suitable JSON data model and expose loaded values through `GameData`.
 - Keep runtime state (resource balances, current jobs, needs, households, road network state) in the owning simulation component/service; do not store live state in the static configuration singleton.
 - Keep prefab references in Unity serialization where instantiation requires them. Use the existing JSON sprite-name-to-`Resources`-asset pattern where appropriate, and validate every referenced asset.

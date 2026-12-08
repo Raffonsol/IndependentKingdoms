@@ -68,13 +68,19 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
         int rowIndex = 0;
         foreach (JobType jobType in jobTypes)
         {
+            if (jobType == JobType.None)
+            {
+                continue;
+            }
+
             bool hasDefinition = gameData.CanAssignJob(jobType, out JobDefinition definition);
             bool isSupportedWorkType = hasDefinition
-                && (definition.workType == JobWorkType.FieldGathering
+                && (definition.workType == JobWorkType.Exploration
+                    || definition.workType == JobWorkType.FieldGathering
                     || definition.workType == JobWorkType.Production
                     || definition.workType == JobWorkType.Hauling
                     || definition.workType == JobWorkType.Hunting);
-            bool isAssignable = jobType == JobType.None || isSupportedWorkType;
+            bool isAssignable = isSupportedWorkType;
             Button jobButton = CreateButton(
                 jobOptionsContainer,
                 jobType.ToString(),
@@ -82,9 +88,7 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
                 rowIndex++);
 
             TMPro.TMP_Text label = jobButton.GetComponentInChildren<TMPro.TMP_Text>();
-            label.text = jobType == JobType.None
-                ? "No Job"
-                : (isAssignable ? jobType.ToString() : jobType + " (Coming Soon)");
+            label.text = isAssignable ? jobType.ToString() : jobType + " (Coming Soon)";
 
             JobType selectedJob = jobType;
             jobButton.onClick.AddListener(() => SelectJob(selectedJob));

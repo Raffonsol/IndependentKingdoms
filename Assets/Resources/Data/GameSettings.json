@@ -144,6 +144,7 @@
         "hunterLowHealthStoragePriorityMultiplier": 5,
         "communityStorageSearchRetrySeconds": 5,
         "idleBehaviorDuration": 30,
+        "explorationRadiusCells": 8,
         "roadDetectionDistance": 2,
         "roadSearchDistance": 35,
         "runningSpeed": 4,

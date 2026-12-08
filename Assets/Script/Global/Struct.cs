@@ -598,6 +598,7 @@ public class VillagerSettings
     public float hunterLowHealthStoragePriorityMultiplier = 5f;
     public float communityStorageSearchRetrySeconds = 5f;
     public float idleBehaviorDuration = 30f;
+    public int explorationRadiusCells = 8;
     public float roadDetectionDistance = 2f;
     public float roadSearchDistance = 35f;
     public float runningSpeed = 4f;
@@ -951,7 +952,7 @@ public class NameReplacement
 
 public enum JobType
 {
-    None,
+    Explorer,
     Forager,
     Farmer,
     Miner,
@@ -965,11 +966,13 @@ public enum JobType
     Hauler,
     Blacksmith,
     Tinker,
-    Merchant
+    Merchant,
+    None
 }
 
 public enum JobWorkType
 {
+    Exploration,
     FieldGathering,
     Production,
     Combat,

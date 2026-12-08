@@ -50,7 +50,7 @@ public class Villager : Combatant
     public float Fatigue { get; private set; }
     public JobType JobAssignment
     {
-        get { return jobController != null ? jobController.JobAssignment : JobType.None; }
+        get { return jobController != null ? jobController.JobAssignment : JobType.Explorer; }
     }
     public bool CanChooseForagingAsBoredAction
     {
@@ -271,6 +271,8 @@ public class Villager : Combatant
     private bool isAtConstructionSite;
     private bool isAtHomeAnnexWorkPosition;
     private Vector3 homeAnnexEntrancePosition;
+    private bool hasExplorerTarget;
+    private Vector3 explorerTargetPosition;
     private bool isWaitingForRoadChange;
     private bool loggedMissingMapManager;
     private bool loggedMissingPlayer;
@@ -778,7 +780,10 @@ public class Villager : Combatant
             return false;
         }
 
-        if (!System.Enum.TryParse(savedState.jobType, out JobType restoredJob)
+        string restoredJobType = savedState.jobType == nameof(JobType.None)
+            ? nameof(JobType.Explorer)
+            : savedState.jobType;
+        if (!System.Enum.TryParse(restoredJobType, out JobType restoredJob)
             || !System.Enum.IsDefined(typeof(JobType), restoredJob)
             || !jobController.AssignJob(restoredJob))
         {
@@ -1766,6 +1771,93 @@ public class Villager : Combatant
 
         StopMoving();
         return true;
+    }
+
+    internal bool TryRunExplorerOperation(int radiusCells)
+    {
+        if (!HasHome || IsRestingFromWork)
+        {
+            ClearExplorerTarget();
+            return false;
+        }
+
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null || mapManager.GridCellSize <= 0f)
+        {
+            Debug.LogError("Explorer behavior requires an active MapManager and valid grid.", this);
+            return false;
+        }
+
+        Vector3 homePosition = mapManager.GetHouseEntrancePosition(housePlot);
+        float radius = radiusCells * mapManager.GridCellSize;
+        if (Vector2.Distance(transform.position, homePosition) > radius)
+        {
+            explorerTargetPosition = homePosition;
+            hasExplorerTarget = true;
+        }
+        else if (!hasExplorerTarget
+            || Vector2.Distance(transform.position, explorerTargetPosition) <= 0.1f
+            || Vector2.Distance(explorerTargetPosition, homePosition) > radius
+            || !mapManager.IsPositionAvailableForMovement(explorerTargetPosition))
+        {
+            if (!TryChooseExplorerTarget(mapManager, homePosition, radiusCells, radius))
+            {
+                hasExplorerTarget = false;
+                StopMoving();
+                return true;
+            }
+        }
+
+        if (currentBehavior == null || currentBehavior.mode != VillagerBehaviorMode.Wander)
+        {
+            EnterBehavior(VillagerBehaviorMode.Wander, settings.idleBehaviorDuration);
+        }
+
+        SetMovementSpeed(DefaultMovementSpeed);
+        MoveToPosition(explorerTargetPosition, 0.1f);
+        return true;
+    }
+
+    internal void ClearExplorerTarget()
+    {
+        hasExplorerTarget = false;
+    }
+
+    private bool TryChooseExplorerTarget(
+        MapManager mapManager,
+        Vector3 homePosition,
+        int radiusCells,
+        float radius)
+    {
+        Vector2Int homeCell = housePlot.entranceCell;
+        float radiusSquared = radiusCells * (float)radiusCells;
+        for (int attempt = 0; attempt < 24; attempt++)
+        {
+            Vector2 offset = UnityEngine.Random.insideUnitCircle * radiusCells;
+            Vector2Int candidateCell = homeCell + new Vector2Int(
+                Mathf.RoundToInt(offset.x),
+                Mathf.RoundToInt(offset.y));
+            Vector2 cellOffset = candidateCell - homeCell;
+            if (candidateCell == homeCell
+                || cellOffset.sqrMagnitude > radiusSquared
+                || !mapManager.IsCellAvailableForMovement(candidateCell))
+            {
+                continue;
+            }
+
+            Vector3 candidatePosition = mapManager.GetGridCellBounds(candidateCell).center;
+            candidatePosition.z = transform.position.z;
+            if (Vector2.Distance(candidatePosition, homePosition) > radius)
+            {
+                continue;
+            }
+
+            explorerTargetPosition = candidatePosition;
+            hasExplorerTarget = true;
+            return true;
+        }
+
+        return false;
     }
 
     internal bool MoveToHomeAnnexWorkPosition(

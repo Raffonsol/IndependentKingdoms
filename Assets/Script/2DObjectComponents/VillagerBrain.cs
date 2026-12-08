@@ -78,6 +78,7 @@ public class VillagerBrain : MonoBehaviour
                 + (emergencyFoodAvailable ? settings.emergencyFoodPriorityBonus : 0f)
             : float.NegativeInfinity;
         float productivePriority = villager.HousingState == VillagerHousingState.Housed
+            && villager.JobAssignment != JobType.Explorer
             && villager.JobAssignment != JobType.None
             && !villager.IsRestingFromWork
             && villager.Fatigue < settings.productiveFatigueThreshold
@@ -249,6 +250,39 @@ public class VillagerBrain : MonoBehaviour
             noWorkDecisionIsStayHome = true;
             hasNoWorkDecision = true;
         }
+        else if (villager.JobAssignment == JobType.Explorer
+            && villager.HasHome
+            && !villager.IsRestingFromWork)
+        {
+            if (!hasNoWorkDecision)
+            {
+                float stayHomeProbability = villager.HasPersonality(VillagerPersonalityType.Lazy)
+                    ? settings.lazyIdleHomeStayProbability
+                    : settings.idleHomeStayProbability;
+                noWorkDecisionIsStayHome = UnityEngine.Random.value < stayHomeProbability;
+                hasNoWorkDecision = true;
+            }
+
+            if (noWorkDecisionIsStayHome)
+            {
+                hasActiveOperation = false;
+                villager.ApplyNoWorkDecision(true);
+                return;
+            }
+
+            if (villager.TryRunExplorerOperation(settings.explorationRadiusCells))
+            {
+                hasActiveOperation = true;
+                activeOperation = Operation.Productive;
+            }
+            else
+            {
+                hasActiveOperation = false;
+                ResetNoWorkDecision();
+            }
+
+            return;
+        }
         else if (!hasNoWorkDecision)
         {
             float stayHomeProbability = villager.HasPersonality(VillagerPersonalityType.Lazy)
@@ -271,6 +305,7 @@ public class VillagerBrain : MonoBehaviour
     public void ResetAfterPathFailure()
     {
         hasActiveOperation = false;
+        villager.ClearExplorerTarget();
         ResetNoWorkDecision();
     }
 

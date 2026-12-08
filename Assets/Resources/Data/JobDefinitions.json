@@ -1,6 +1,11 @@
 {
     "jobs": [
         {
+            "jobType": "Explorer",
+            "workType": "Exploration",
+            "needsAnnex": false
+        },
+        {
             "jobType": "Forager",
             "workType": "FieldGathering",
             "needsAnnex": false,

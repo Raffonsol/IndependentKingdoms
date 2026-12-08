@@ -2030,8 +2030,15 @@ public static class GameSaveManager
 
         foreach (GameSaveVillager villager in snapshot.villagers)
         {
-            if (villager == null
-                || !IsValidPerson(villager.person)
+            if (villager == null)
+            {
+                return false;
+            }
+
+            string savedJobType = villager.jobType == nameof(JobType.None)
+                ? nameof(JobType.Explorer)
+                : villager.jobType;
+            if (!IsValidPerson(villager.person)
                 || !IsValidPosition(villager.position)
                 || !IsValidPosition(villager.localScale)
                 || !IsValidAmountArray(villager.itemInventory, typeof(VillagerItemType))
@@ -2064,13 +2071,12 @@ public static class GameSaveManager
                 || villager.fatigue > Villager.MaximumFatigue
                 || float.IsNaN(villager.fatigue)
                 || float.IsInfinity(villager.fatigue)
-                || !Enum.TryParse(villager.jobType, out JobType jobType)
+                || !Enum.TryParse(savedJobType, out JobType jobType)
                 || !Enum.IsDefined(typeof(JobType), jobType)
                 || ((villager.haulerCarriedFoodAmount > 0
                         || villager.haulerCarriedItemAmount > 0)
-                    && jobType == JobType.None)
-                || (jobType != JobType.None
-                    && !gameData.CanAssignJob(jobType, out _))
+                    && jobType == JobType.Explorer)
+                || !gameData.CanAssignJob(jobType, out _)
                 || !Enum.TryParse(villager.housingState, out VillagerHousingState housingState)
                 || !Enum.IsDefined(typeof(VillagerHousingState), housingState)
                 || (!string.IsNullOrEmpty(villager.equippedItem)
@@ -2542,7 +2548,7 @@ public static class GameSaveManager
         }
 
         if (hasHomeWorkplace == hasSeparateWorkplace
-            || jobType == JobType.None
+            || jobType == JobType.Explorer
             || !gameData.TryGetJobDefinition(jobType, out JobDefinition jobDefinition)
             || !jobDefinition.needsAnnex)
         {

@@ -220,8 +220,11 @@ public class VillagerJobController : MonoBehaviour
         houseBuildStageTwoSprites = gameData.houseBuildStageTwoSprites;
         houseBuildStageOneColors = gameData.houseBuildStageOneColors;
         houseBuildStageTwoColors = gameData.houseBuildStageTwoColors;
-        jobAssignment = JobType.None;
-        jobDefinition = null;
+        jobAssignment = JobType.Explorer;
+        if (!gameData.TryGetJobDefinition(JobType.Explorer, out jobDefinition))
+        {
+            Debug.LogError("The Explorer job definition could not be loaded.", this);
+        }
     }
 
     internal GameSaveAmount[] CaptureJobInputStock()
@@ -316,9 +319,9 @@ public class VillagerJobController : MonoBehaviour
                         savedState.haulerCarriedItemType,
                         out VillagerItemType restoredItemType)
                     || !System.Enum.IsDefined(typeof(VillagerItemType), restoredItemType)
-                        || jobAssignment == JobType.None))
+                        || jobAssignment == JobType.Explorer))
             || (savedState.haulerCarriedFoodAmount > 0
-                && jobAssignment == JobType.None))
+                && jobAssignment == JobType.Explorer))
         {
             Debug.LogError("A saved villager contains invalid Hauler cargo or task data.", this);
             return false;
@@ -472,17 +475,18 @@ public class VillagerJobController : MonoBehaviour
     public bool AssignJob(JobType job)
     {
         JobDefinition assignedDefinition = null;
-        if (job != JobType.None
-            && (!GameData.Instance.CanAssignJob(job, out assignedDefinition)
-                || (assignedDefinition.workType != JobWorkType.FieldGathering
-                    && assignedDefinition.workType != JobWorkType.Production
-                    && assignedDefinition.workType != JobWorkType.Hauling
-                    && assignedDefinition.workType != JobWorkType.Hunting)))
+        if (job == JobType.None
+            || !GameData.Instance.CanAssignJob(job, out assignedDefinition)
+            || (assignedDefinition.workType != JobWorkType.Exploration
+                && assignedDefinition.workType != JobWorkType.FieldGathering
+                && assignedDefinition.workType != JobWorkType.Production
+                && assignedDefinition.workType != JobWorkType.Hauling
+                && assignedDefinition.workType != JobWorkType.Hunting))
         {
             return false;
         }
 
-        if (job == JobType.None
+        if (job == JobType.Explorer
             && (haulerCarriedFoodAmount > 0 || haulerCarriedItemAmount > 0))
         {
             return false;
@@ -504,6 +508,7 @@ public class VillagerJobController : MonoBehaviour
 
         jobAssignment = job;
         jobDefinition = assignedDefinition;
+        villager.ClearExplorerTarget();
         selectedProductionRecipe = null;
         hasLoggedToolResourceSearchSuccess = false;
         hasLoggedToolResourceSearchFailure = false;

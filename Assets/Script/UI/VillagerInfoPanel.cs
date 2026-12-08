@@ -17,6 +17,7 @@ public class VillagerInfoPanel : MonoBehaviour
     [SerializeField] private Text summaryText;
     [SerializeField] private RectTransform jobListViewport;
     [SerializeField] private RectTransform jobList;
+    [SerializeField] private RectTransform explorerJobContainer;
     private float nextRefreshTime;
     private string lastSummary;
     private string lastJobList;
@@ -104,11 +105,11 @@ public class VillagerInfoPanel : MonoBehaviour
         }
 
         StringBuilder nextJobList = new StringBuilder();
-        AppendJobSnapshot(nextJobList, JobType.None, "Unemployed");
+        AppendJobSnapshot(nextJobList, JobType.Explorer, "Explorer");
         Array jobTypes = Enum.GetValues(typeof(JobType));
         foreach (JobType job in jobTypes)
         {
-            if (job != JobType.None)
+            if (job != JobType.None && job != JobType.Explorer)
             {
                 AppendJobSnapshot(nextJobList, job, job.ToString());
             }
@@ -133,12 +134,13 @@ public class VillagerInfoPanel : MonoBehaviour
             || summaryText == null
             || jobListViewport == null
             || jobList == null
+            || explorerJobContainer == null
             || jobList.parent != jobListViewport)
         {
             if (!loggedMissingSceneContent)
             {
                 Debug.LogError(
-                    "The villager information panel requires scene-authored title, summary, scroll view, and content references.",
+                    "The villager information panel requires scene-authored title, summary, scroll view, content, and Explorer-column references.",
                     this);
                 loggedMissingSceneContent = true;
             }
@@ -147,12 +149,12 @@ public class VillagerInfoPanel : MonoBehaviour
         }
 
         RectTransform scrollView = jobListViewport.parent as RectTransform;
-        if (scrollView == null)
+        if (scrollView == null || explorerJobContainer.parent != scrollView)
         {
             if (!loggedMissingSceneContent)
             {
                 Debug.LogError(
-                    "The villager list viewport must be inside a scene-authored scroll view.",
+                    "The villager list viewport and Explorer column must be inside the scene-authored scroll view.",
                     this);
                 loggedMissingSceneContent = true;
             }
@@ -167,13 +169,14 @@ public class VillagerInfoPanel : MonoBehaviour
             || scrollRect.horizontal
             || !scrollRect.vertical
             || jobListViewport.GetComponent<RectMask2D>() == null
+            || explorerJobContainer.GetComponent<RectMask2D>() == null
             || jobList.GetComponent<VerticalLayoutGroup>() == null
             || jobList.GetComponent<ContentSizeFitter>() == null)
         {
             if (!loggedMissingSceneContent)
             {
                 Debug.LogError(
-                    "The villager list scroll view requires scene-authored ScrollRect, RectMask2D, layout, and content-size components.",
+                    "The villager list requires a scene-authored ScrollRect, masked viewports, layout, and content-size components.",
                     this);
                 loggedMissingSceneContent = true;
             }
@@ -218,11 +221,11 @@ public class VillagerInfoPanel : MonoBehaviour
         }
 
         jobSections.Clear();
-        CreateJobSection(JobType.None, "Unemployed");
+        CreateJobSection(JobType.Explorer, "Explorer", explorerJobContainer);
         Array jobTypes = Enum.GetValues(typeof(JobType));
         foreach (JobType job in jobTypes)
         {
-            if (job == JobType.None)
+            if (job == JobType.None || job == JobType.Explorer)
             {
                 continue;
             }
@@ -233,12 +236,12 @@ public class VillagerInfoPanel : MonoBehaviour
                 && villagers.Count > 0;
             if (hasVillagers || IsJobAssignable(job))
             {
-                CreateJobSection(job, job.ToString());
+                CreateJobSection(job, job.ToString(), jobList);
             }
         }
     }
 
-    private void CreateJobSection(JobType job, string title)
+    private void CreateJobSection(JobType job, string title, RectTransform parent)
     {
         if (!villagersByJob.TryGetValue(job, out List<Villager> villagers))
         {
@@ -255,7 +258,15 @@ public class VillagerInfoPanel : MonoBehaviour
             typeof(LayoutElement),
             typeof(VillagerInfoJobDropTarget));
         RectTransform sectionTransform = sectionObject.GetComponent<RectTransform>();
-        sectionTransform.SetParent(jobList, false);
+        sectionTransform.SetParent(parent, false);
+        if (parent == explorerJobContainer)
+        {
+            sectionTransform.anchorMin = new Vector2(0f, 1f);
+            sectionTransform.anchorMax = new Vector2(1f, 1f);
+            sectionTransform.pivot = new Vector2(0.5f, 1f);
+            sectionTransform.anchoredPosition = Vector2.zero;
+            sectionTransform.sizeDelta = new Vector2(0f, 32f);
+        }
 
         Image sectionImage = sectionObject.GetComponent<Image>();
         sectionImage.color = new Color(1f, 1f, 1f, 0.025f);
@@ -276,7 +287,7 @@ public class VillagerInfoPanel : MonoBehaviour
 
         VillagerInfoJobDropTarget dropTarget =
             sectionObject.GetComponent<VillagerInfoJobDropTarget>();
-        bool canAcceptDrops = job == JobType.None || IsJobAssignable(job);
+        bool canAcceptDrops = IsJobAssignable(job);
         dropTarget.Initialize(this, job, canAcceptDrops);
 
         sectionObject.GetComponent<LayoutElement>().minHeight = 32f;
@@ -359,7 +370,8 @@ public class VillagerInfoPanel : MonoBehaviour
         }
 
         if (!Enum.IsDefined(typeof(JobType), job)
-            || (job != JobType.None && !IsJobAssignable(job)))
+            || job == JobType.None
+            || !IsJobAssignable(job))
         {
             Debug.LogError("The drop target is not an assignable job: " + job + ".", this);
             return false;
@@ -384,7 +396,8 @@ public class VillagerInfoPanel : MonoBehaviour
     {
         GameData gameData = GameData.Instance;
         return gameData.CanAssignJob(job, out JobDefinition definition)
-            && (definition.workType == JobWorkType.FieldGathering
+            && (definition.workType == JobWorkType.Exploration
+                || definition.workType == JobWorkType.FieldGathering
                 || definition.workType == JobWorkType.Production
                 || definition.workType == JobWorkType.Hauling
                 || definition.workType == JobWorkType.Hunting);
