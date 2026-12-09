@@ -2789,6 +2789,13 @@ public class Villager : Combatant
         return true;
     }
 
+    internal bool HasReachableCommunityStorageItem(VillagerItemType itemType)
+    {
+        return System.Enum.IsDefined(typeof(VillagerItemType), itemType)
+            && storageSelector != null
+            && storageSelector.TrySelectStorageForItemWithdrawal(itemType, out _);
+    }
+
     private void UpdateCommunityStorageTrip()
     {
         MapManager mapManager = MapManager.Instance;

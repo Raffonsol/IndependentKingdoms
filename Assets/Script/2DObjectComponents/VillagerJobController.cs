@@ -100,6 +100,7 @@ public class VillagerJobController : MonoBehaviour
     private bool isApproachingRequiredItem;
     private bool isWaitingForRequiredItem;
     private bool hasRequiredItemAvailable;
+    private bool hasReportedMissingRequiredItem;
     private bool isSeparateWorkplace;
     private bool isBuildingNewWorkplaceHouse;
     private bool isWorkingAtHomeAnnexThisFrame;
@@ -1334,7 +1335,7 @@ public class VillagerJobController : MonoBehaviour
 
         if (!isWaitingForRequiredItem)
         {
-            EnterRequiredItemWait(Time.time);
+            nextRequiredItemSearchTime = Time.time;
         }
 
         if (Time.time < nextRequiredItemSearchTime)
@@ -1342,12 +1343,9 @@ public class VillagerJobController : MonoBehaviour
             return;
         }
 
-        nextRequiredItemSearchTime =
-            Time.time + jobDefinition.resourceSearchRetrySeconds;
-        MapManager mapManager = MapManager.Instance;
-        hasRequiredItemAvailable = mapManager != null
-            && (mapManager.HasAvailableHouseItem(villager, requiredItemType)
-                || mapManager.GetCommunityStorageItemAmount(requiredItemType) > 0);
+        EnterRequiredItemWait(
+            Time.time + jobDefinition.resourceSearchRetrySeconds,
+            true);
     }
 
     private bool TryEnsureRequiredItemEquipped()
@@ -1501,27 +1499,59 @@ public class VillagerJobController : MonoBehaviour
         EnterRequiredItemWait(Time.time + jobDefinition.resourceSearchRetrySeconds);
     }
 
-    private void EnterRequiredItemWait(float nextSearchTime)
+    private void EnterRequiredItemWait(
+        float nextSearchTime,
+        bool rememberAvailability = false)
     {
-        if (!isWaitingForRequiredItem
-            && jobDefinition != null
-            && jobDefinition.requiredEquippedItemType.HasValue)
+        bool availabilityWasChecked = TryCheckRequiredItemAvailability(
+            jobDefinition.requiredEquippedItemType.Value,
+            out bool itemAvailable);
+        bool shouldReportMissingItem = availabilityWasChecked
+            && !itemAvailable
+            && !hasReportedMissingRequiredItem;
+
+        isWaitingForRequiredItem = true;
+        hasRequiredItemAvailable = rememberAvailability
+            && availabilityWasChecked
+            && itemAvailable;
+        nextRequiredItemSearchTime = nextSearchTime;
+
+        if (availabilityWasChecked && itemAvailable)
+        {
+            hasReportedMissingRequiredItem = false;
+        }
+
+        if (shouldReportMissingItem)
         {
             MessageSystem.SendVillagerMessage(
                 villager,
                 "I don't have the " + jobDefinition.requiredEquippedItemType.Value
                     + " I need to do this job.");
+            hasReportedMissingRequiredItem = true;
+        }
+    }
+
+    private bool TryCheckRequiredItemAvailability(
+        VillagerItemType itemType,
+        out bool itemAvailable)
+    {
+        itemAvailable = false;
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            return false;
         }
 
-        isWaitingForRequiredItem = true;
-        hasRequiredItemAvailable = false;
-        nextRequiredItemSearchTime = nextSearchTime;
+        itemAvailable = mapManager.HasAvailableHouseItem(villager, itemType)
+            || villager.HasReachableCommunityStorageItem(itemType);
+        return true;
     }
 
     private void ClearRequiredItemWaiting()
     {
         isWaitingForRequiredItem = false;
         hasRequiredItemAvailable = false;
+        hasReportedMissingRequiredItem = false;
         nextRequiredItemSearchTime = 0f;
     }
 
