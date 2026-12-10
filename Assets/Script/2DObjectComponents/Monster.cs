@@ -6,6 +6,8 @@ public class Monster : Combatant
 {
     private float wanderTimer;
     private bool isWandering;
+    private bool isMarchingToVillageCenter;
+    private Vector3 marchTargetPosition;
     private MonsterAttackAnimator attackAnimator;
     private MonsterLootDropDefinition[] deathDrops;
 
@@ -13,6 +15,31 @@ public class Monster : Combatant
 
     public string DefinitionId { get; private set; }
     public bool CanBeHunted { get; private set; }
+    public bool IsMarchingToVillageCenter
+    {
+        get { return isMarchingToVillageCenter; }
+    }
+
+    public bool IsIncomingToVillageCenter
+    {
+        get
+        {
+            if (!isMarchingToVillageCenter || IsCombatEngaged)
+            {
+                return false;
+            }
+
+            float arrivalDistance = MapManager.Instance != null
+                ? Mathf.Max(0.05f, MapManager.Instance.GridCellSize * 0.05f)
+                : 0.05f;
+            return Vector2.Distance(transform.position, marchTargetPosition) > arrivalDistance;
+        }
+    }
+
+    public Vector3 MarchTargetPosition
+    {
+        get { return marchTargetPosition; }
+    }
 
     protected override int DefaultFactionId
     {
@@ -32,6 +59,8 @@ public class Monster : Combatant
             return false;
         }
 
+        isMarchingToVillageCenter = false;
+        marchTargetPosition = Vector3.zero;
         if (!ConfigureCombatSettings(definition.combatSettings))
         {
             return false;
@@ -146,10 +175,33 @@ public class Monster : Combatant
             return;
         }
 
-        if (!IsAlive || IsCombatEngaged)
+        if (!IsAlive)
         {
             wanderTimer = 0f;
             isWandering = false;
+            return;
+        }
+
+        if (IsCombatEngaged)
+        {
+            wanderTimer = 0f;
+            isWandering = false;
+            return;
+        }
+
+        if (isMarchingToVillageCenter)
+        {
+            SetMovementSpeed(RunningSpeed);
+            float arrivalDistance = MapManager.Instance != null
+                ? Mathf.Max(0.05f, MapManager.Instance.GridCellSize * 0.05f)
+                : 0.05f;
+            if (Vector2.Distance(transform.position, marchTargetPosition) <= arrivalDistance)
+            {
+                StopMoving();
+                return;
+            }
+
+            MoveTo(marchTargetPosition, arrivalDistance);
             return;
         }
 
@@ -170,6 +222,24 @@ public class Monster : Combatant
             StopMoving();
             wanderTimer = UnityEngine.Random.Range(IdleDurationRange.x, IdleDurationRange.y);
         }
+    }
+
+    public bool SetMarchTarget(Vector3 targetPosition)
+    {
+        if (!IsFinite(targetPosition.x)
+            || !IsFinite(targetPosition.y)
+            || !IsFinite(targetPosition.z))
+        {
+            Debug.LogError("A monster march target must have finite coordinates.", this);
+            return false;
+        }
+
+        marchTargetPosition = targetPosition;
+        isMarchingToVillageCenter = true;
+        wanderTimer = 0f;
+        isWandering = false;
+        SetMovementSpeed(RunningSpeed);
+        return true;
     }
 
     protected override void PlayCombatAttackAnimation(float duration)
@@ -268,6 +338,11 @@ public class Monster : Combatant
         }
 
         return true;
+    }
+
+    private static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value);
     }
 
     private bool IsLegConfigured(MonsterLegDefinition[] definitions, string partName)

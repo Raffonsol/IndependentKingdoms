@@ -11,6 +11,7 @@ This guide records how the current Unity save/load flow works and how to extend 
   1. `MapManager.RestoreSavedWorld`: roads, map resources and their remaining yields, and community storage.
   2. `Player.RestoreSavedGame`: player resource balances and recreated villagers.
   3. `GameSaveManager.RestoreHomes`: personal houses, then each villager's home-based or separate job workplace.
+  4. `MonsterManager.RestoreSavedMonsters` and `RestoreAttackSchedule`: monsters, march targets, elapsed game time, and attack countdown state.
 - A new game clears any staged load before entering `MainGame`.
 
 ### WebGL
@@ -43,6 +44,8 @@ Key implementation files:
 - Resource-object definition, grid cell/position, rotation/local scale, and each resource's remaining and bare-hand amounts.
 - Community-storage location, capacity, and stored resources.
 - Road keypoint paths.
+- Monster definitions, positions, health, faction, attack-wave membership, and march targets.
+- Elapsed gameplay time and each active attack's next scheduled time and countdown progress.
 
 House visuals and map registrations are rebuilt from saved IDs, grid data, current definitions, and prefab references. The save does not serialize Unity object references.
 
@@ -55,12 +58,12 @@ When adding a runtime feature, decide which component owns its live state first.
 3. Add validation for missing records, enum names, numeric ranges, duplicate entries, and referenced definitions/assets. Invalid data should fail with a clear error rather than silently defaulting.
 4. Restore through the owning component/service after its dependencies are initialized. Restore world/map registrations and reservations as well as visuals; restoring only the GameObject does not restore pathfinding blockers or ownership.
 5. Preserve the correct initialization order. If a component may not have run `Start()`, defer restoration with an explicit pending state, as `Villager` does.
-6. If the serialized shape or meaning changes, increment `CurrentSaveVersion` and add a migration for the immediately previous version. Migrations should be sequential and idempotent for their input version. Validate migrated snapshots with the current validator.
+6. If the serialized shape or meaning changes, increment `CurrentSaveVersion`. Per project policy, do not add a save migration unless explicitly requested; unsupported prior versions must fail validation.
 7. Update this guide's coverage list, version/migration notes, and bug/fix log.
 
-Current schema: **version 5**. Version 2 snapshots are upgraded sequentially to versions 3, 4, and 5; version 3 snapshots are upgraded to versions 4 and 5; version 4 snapshots are upgraded to version 5. Other unsupported versions are rejected. Version 5 stores resource-object rotation and local scale. Version 4 did not store these values, so migrated saves use the prefab's default transform for those missing values.
+Current schema: **version 11**. This schema adds attack scheduling state and monster march state. Saves from earlier versions are rejected; no migration is provided.
 
-For ongoing work, test both a fresh save and an older supported save. Include edge states (for example, before construction starts, during each construction stage/break, during annex renovation, and with partially completed production) rather than testing only completed buildings.
+For ongoing work, test fresh save/load round trips and relevant runtime edge states. Test older saves only when a migration is intentionally supported.
 
 ## Bug and fix log
 
@@ -72,6 +75,8 @@ For ongoing work, test both a fresh save and an older supported save. Include ed
 | Resolved, version 4 | Unity JSON deserialization represented null nested home/workplace records as empty objects, making valid saves fail validation after returning to the menu. | Normalize empty placeholders after reading, and validate newly captured snapshots before writing. Regression case: save a world with villagers who have no separate workplace, then load it. |
 | Resolved, house restoration | Finished houses retained the green claimed-plot outline after loading. | `HouseVisual.ShowFinishedHouse` now disables the plot `LineRenderer`, matching construction-stage rendering. Regression case: load a save containing completed homes and separate workplaces. |
 | Resolved, versions 4–5 | On loaded games, a resource object's first hit could snap its artwork to a different position because load applied the visual offset after initialization, unlike new-game placement. Rotation and scale were also absent from saves. | Both paths now share resource instantiation ordering (transform, visual offset, then initialization); version 5 saves rotation and local scale. Regression case: load trees and rocks with different saved rotations/scales, then hit each once and confirm artwork and sorting remain stable. |
+| Resolved, version 11 | Attack timers restarted after loading, and attack-spawned monsters could lose their village-bound movement. | Saves preserve elapsed gameplay time, attack timers/countdown progress, attack-wave membership, and march targets. Earlier saves are rejected because no migration was requested. |
+| **Open**, combat behavior | A villager was reproduced standing still outside attack range while engaged with an attack monster; its five-second status log showed `moving=False`, `pathSettled=True`, and no path failure/retry, even as the monster later reached and attacked it. | Combat encounter slots are now refreshed when their assigned positions no longer place participants within attack range of their current targets; the anchor follows a live target when rebuilding. Status logs also include the requested movement destination, path-request state, movement purpose/speed, and target distance. Keep this issue open until the fix is verified in Unity; capture `[Combat status]` entries if it recurs. |
 
 When a new bug is found, append an entry with its affected version, reproducible state, expected/actual result, fix, and regression scenario. If it is still open, mark it **Open** and record a workaround only if one is known.
 

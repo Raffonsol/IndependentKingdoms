@@ -3,6 +3,8 @@ using UnityEngine;
 
 public abstract class Combatant : Mover
 {
+    private const float CombatStatusLogIntervalSeconds = 5f;
+
     private static readonly List<Combatant> activeCombatants = new List<Combatant>();
     private static int nextCombatantOrder;
 
@@ -27,6 +29,11 @@ public abstract class Combatant : Mover
     private float knockbackElapsed;
     private CombatEncounter combatEncounter;
     private float combatSlotRetryTimer;
+    private float combatStatusLogTimer;
+    private string combatMovementPurpose = "approaching target";
+    private string combatMovementRetryReason;
+    private bool loggedCombatSlotFailure;
+    private bool loggedCombatPathFailure;
 
     private sealed class CombatEncounter
     {
@@ -44,6 +51,7 @@ public abstract class Combatant : Mover
             anchorPosition = ((Vector2)first.transform.position + (Vector2)second.transform.position) * 0.5f;
             AddParticipant(first);
             AddParticipant(second);
+            anchorNeedsRefresh = true;
         }
 
         public void AddParticipant(Combatant participant)
@@ -57,6 +65,11 @@ public abstract class Combatant : Mover
             participant.combatEncounter = this;
         }
 
+        public int ParticipantCount
+        {
+            get { return participants.Count; }
+        }
+
         public void Merge(CombatEncounter other)
         {
             if (other == null || other == this)
@@ -67,6 +80,10 @@ public abstract class Combatant : Mover
             foreach (Combatant participant in other.participants)
             {
                 AddParticipant(participant);
+                if (participant != null)
+                {
+                    participant.combatEncounter = this;
+                }
             }
 
             anchorPosition = (anchorPosition + other.anchorPosition) * 0.5f;
@@ -113,18 +130,36 @@ public abstract class Combatant : Mover
             anchorNeedsRefresh = true;
         }
 
-        public bool TryGetDestination(Combatant participant, out Vector3 destination)
+        public bool TryGetDestination(
+            Combatant participant,
+            out Vector3 destination,
+            out string failureReason)
         {
             destination = Vector3.zero;
+            failureReason = null;
             if (participant == null || !participants.Contains(participant))
             {
+                failureReason = "The combatant is not registered in its encounter.";
                 return false;
             }
 
             foreach (Combatant member in participants)
             {
-                if (member == null || member.IsInKnockback)
+                if (member == null)
                 {
+                    failureReason = "The encounter still contains a missing participant.";
+                    return false;
+                }
+
+                if (!member.IsAlive || !member.isActiveAndEnabled)
+                {
+                    failureReason = "The encounter still contains an inactive participant.";
+                    return false;
+                }
+
+                if (member.IsInKnockback)
+                {
+                    failureReason = "A participant is still being knocked back.";
                     return false;
                 }
             }
@@ -138,11 +173,20 @@ public abstract class Combatant : Mover
             float gridCellSize = mapManager != null ? mapManager.GridCellSize : 0f;
             if (mapManager == null || gridCellSize <= 0f)
             {
+                failureReason = "The map manager or grid cell size is unavailable.";
                 return false;
+            }
+
+            if (slots.Count >= 2
+                && !AreAssignedSlotsWithinAttackRange(mapManager, gridCellSize))
+            {
+                ClearSlots();
+                anchorNeedsRefresh = true;
             }
 
             if (slots.Count < 2 && !TryAssignPairSlots(mapManager, gridCellSize))
             {
+                failureReason = "No available pair of combat slots could be reserved.";
                 return false;
             }
 
@@ -171,12 +215,18 @@ public abstract class Combatant : Mover
 
             if (!slots.TryGetValue(participant, out Vector2Int cell))
             {
+                failureReason = "No combat slot is currently assigned to this participant.";
                 return false;
             }
 
             destination = mapManager.GetGridCellBounds(cell).center;
             destination.z = participant.transform.position.z;
             return true;
+        }
+
+        public bool TryGetDestination(Combatant participant, out Vector3 destination)
+        {
+            return TryGetDestination(participant, out destination, out _);
         }
 
         private bool TryAssignPairSlots(MapManager mapManager, float gridCellSize)
@@ -376,6 +426,18 @@ public abstract class Combatant : Mover
 
         private void RefreshAnchor()
         {
+            foreach (Combatant member in participants)
+            {
+                if (member != null
+                    && member.currentTarget != null
+                    && member.currentTarget.IsAlive)
+                {
+                    anchorPosition = (Vector2)member.currentTarget.transform.position;
+                    anchorNeedsRefresh = false;
+                    return;
+                }
+            }
+
             Vector2 center = Vector2.zero;
             int count = 0;
             foreach (Combatant member in participants)
@@ -395,6 +457,29 @@ public abstract class Combatant : Mover
             }
 
             anchorNeedsRefresh = false;
+        }
+
+        private bool AreAssignedSlotsWithinAttackRange(
+            MapManager mapManager,
+            float gridCellSize)
+        {
+            foreach (KeyValuePair<Combatant, Vector2Int> slot in slots)
+            {
+                Combatant member = slot.Key;
+                if (member == null || member.currentTarget == null)
+                {
+                    continue;
+                }
+
+                Vector2 slotPosition = (Vector2)mapManager.GetGridCellBounds(slot.Value).center;
+                if (Vector2.Distance(slotPosition, member.currentTarget.transform.position)
+                    > member.GetEffectiveAttackRange(gridCellSize))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private void RebuildReservedCells()
@@ -529,6 +614,7 @@ public abstract class Combatant : Mover
 
             base.Update();
             UpdateKnockback(Time.deltaTime);
+            LogCombatStatusIfDue(Time.deltaTime);
             return;
         }
 
@@ -537,6 +623,15 @@ public abstract class Combatant : Mover
                 || !currentTarget.isActiveAndEnabled
                 || !CanTargetCombatant(currentTarget)))
         {
+            string invalidTargetReason = !currentTarget.IsAlive
+                ? "the target died"
+                : !currentTarget.isActiveAndEnabled
+                    ? "the target was disabled"
+                    : "the target is no longer valid for this combatant";
+            Debug.Log(
+                "[Combat] " + name + " is releasing target '" + currentTarget.name
+                + "' because " + invalidTargetReason + ".",
+                this);
             ReleaseCombatEncounter();
             currentTarget = null;
             StopMoving();
@@ -544,6 +639,11 @@ public abstract class Combatant : Mover
             IsCombatEngaged = false;
             detectionTimer = 0f;
             combatSideDirection = 0f;
+            combatStatusLogTimer = 0f;
+            combatMovementPurpose = "approaching target";
+            combatMovementRetryReason = null;
+            loggedCombatSlotFailure = false;
+            loggedCombatPathFailure = false;
             ResetAttack(false);
         }
 
@@ -558,7 +658,7 @@ public abstract class Combatant : Mover
             detectionTimer -= Time.deltaTime;
             if (detectionTimer <= 0f)
             {
-                EngageTarget(FindEnemyInDetectionCone(), false);
+                EngageTarget(FindEnemyInDetectionRange(), false);
                 detectionTimer = Mathf.Max(
                     Time.deltaTime,
                     DetectionReactionTime * combatSettings.detectionIntervalReactionTimeMultiplier);
@@ -575,6 +675,7 @@ public abstract class Combatant : Mover
             }
 
             IsCombatEngaged = false;
+            combatStatusLogTimer = 0f;
             base.Update();
             return;
         }
@@ -598,6 +699,7 @@ public abstract class Combatant : Mover
             {
                 UpdateAttack(currentTarget);
                 base.Update();
+                LogCombatStatusIfDue(Time.deltaTime);
                 return;
             }
         }
@@ -613,6 +715,7 @@ public abstract class Combatant : Mover
         }
 
         base.Update();
+        LogCombatStatusIfDue(Time.deltaTime);
     }
 
     public bool SetFaction(int newFactionId)
@@ -631,6 +734,11 @@ public abstract class Combatant : Mover
         detectionTimer = 0f;
         IsCombatEngaged = false;
         combatSideDirection = 0f;
+        combatStatusLogTimer = 0f;
+        combatMovementPurpose = "approaching target";
+        combatMovementRetryReason = null;
+        loggedCombatSlotFailure = false;
+        loggedCombatPathFailure = false;
         ResetAttack(true);
         return true;
     }
@@ -650,6 +758,7 @@ public abstract class Combatant : Mover
         currentTarget = null;
         combatSideDirection = 0f;
         detectionTimer = 0f;
+        combatStatusLogTimer = 0f;
         IsCombatEngaged = false;
         ResetAttack(true);
         return true;
@@ -776,7 +885,7 @@ public abstract class Combatant : Mover
     {
     }
 
-    private Combatant FindEnemyInDetectionCone()
+    private Combatant FindEnemyInDetectionRange()
     {
         if (IsCowardVillager)
         {
@@ -815,9 +924,13 @@ public abstract class Combatant : Mover
             Vector2Int offset = candidateCell - ownCell;
             int forwardDistance = offset.x * forward.x + offset.y * forward.y;
             int sideDistance = Mathf.Abs(offset.x * forward.y - offset.y * forward.x);
-            if (forwardDistance < 1
-                || forwardDistance > combatSettings.detectionRangeCells
-                || sideDistance > forwardDistance)
+            bool insideDetectionCone = forwardDistance >= 1
+                && forwardDistance <= combatSettings.detectionRangeCells
+                && sideDistance <= forwardDistance;
+            bool insideCircularDetection = offset.sqrMagnitude
+                <= combatSettings.circularDetectionRangeCells
+                    * combatSettings.circularDetectionRangeCells;
+            if (!insideDetectionCone && !insideCircularDetection)
             {
                 continue;
             }
@@ -853,6 +966,12 @@ public abstract class Combatant : Mover
         }
 
         currentTarget = target;
+        combatSlotRetryTimer = 0f;
+        combatStatusLogTimer = 0f;
+        combatMovementPurpose = "approaching target";
+        combatMovementRetryReason = null;
+        loggedCombatSlotFailure = false;
+        loggedCombatPathFailure = false;
         if (transform.position.x < target.transform.position.x)
         {
             combatSideDirection = -1f;
@@ -869,6 +988,10 @@ public abstract class Combatant : Mover
         IsCombatEngaged = true;
         SetMovementSpeed(RunningSpeed);
         EnsureCombatEncounter(target);
+        Debug.Log(
+            "[Combat] " + name + " engaged target '" + target.name
+            + "' (faction " + target.factionId + ").",
+            this);
         if (enteringCombat && this is Villager)
         {
             CallForHelp(target);
@@ -1014,32 +1137,201 @@ public abstract class Combatant : Mover
 
     private bool MoveInCombat(Combatant target)
     {
-        if (combatEncounter != null)
+        if (combatSlotRetryTimer > 0f)
         {
+            combatSlotRetryTimer = Mathf.Max(0f, combatSlotRetryTimer - Time.deltaTime);
             if (combatSlotRetryTimer > 0f)
             {
-                combatSlotRetryTimer = Mathf.Max(0f, combatSlotRetryTimer - Time.deltaTime);
-                if (combatSlotRetryTimer > 0f)
+                if (string.IsNullOrEmpty(combatMovementRetryReason))
                 {
-                    StopMoving();
-                    return false;
+                    combatMovementRetryReason = "combat movement retry delay";
                 }
+                StopMoving();
+                return false;
             }
+        }
 
-            if (!combatEncounter.TryGetDestination(this, out Vector3 combatDestination))
+        if (combatEncounter != null)
+        {
+            if (!combatEncounter.TryGetDestination(
+                    this,
+                    out Vector3 combatDestination,
+                    out string failureReason))
             {
+                LogCombatSlotFailure(target, failureReason);
                 StopMoving();
                 combatSlotRetryTimer = GameData.Instance.combatSettings.combatSlotRetrySeconds;
+                combatMovementPurpose = "waiting to retry combat-slot assignment";
+                combatMovementRetryReason = failureReason;
                 return false;
             }
 
             combatSlotRetryTimer = 0f;
+            combatMovementRetryReason = null;
+            combatMovementPurpose = "moving to assigned combat slot";
+            loggedCombatSlotFailure = false;
             UpdateFacingFromDirection(target.transform.position - transform.position);
             MoveTo(combatDestination, 0.05f);
-            return true;
+        }
+        else
+        {
+            MoveTowardCombatTarget(target);
         }
 
-        return MoveTowardCombatTarget(target);
+        if (HasFailedPathRequest)
+        {
+            LogCombatPathFailure(target);
+            StopMoving();
+            combatSlotRetryTimer = combatSettings.combatSlotRetrySeconds;
+            combatMovementPurpose = "waiting to retry combat movement";
+            combatMovementRetryReason = "the path request failed";
+            return false;
+        }
+
+        combatSlotRetryTimer = 0f;
+        combatMovementRetryReason = null;
+        loggedCombatPathFailure = false;
+        loggedCombatSlotFailure = false;
+        return true;
+    }
+
+    private void LogCombatSlotFailure(Combatant target, string reason)
+    {
+        if (loggedCombatSlotFailure)
+        {
+            return;
+        }
+
+        int participantCount = combatEncounter != null
+            ? combatEncounter.ParticipantCount
+            : 0;
+        Debug.LogWarning(
+            "[Combat] " + name + " has no combat position for target '"
+            + (target != null ? target.name : "none") + "': " + reason
+            + " Encounter participants: " + participantCount + ".",
+            this);
+        loggedCombatSlotFailure = true;
+    }
+
+    private void LogCombatPathFailure(Combatant target)
+    {
+        if (loggedCombatPathFailure)
+        {
+            return;
+        }
+
+        MapManager mapManager = MapManager.Instance;
+        Debug.LogWarning(
+            "[Combat] " + name + " could not find a path to target '"
+            + (target != null ? target.name : "none") + "' from "
+            + transform.position + " toward "
+            + (target != null ? target.transform.position.ToString() : "unknown position")
+            + ". Pathfinding revision: "
+            + (mapManager != null ? mapManager.PathfindingRevision.ToString() : "unavailable")
+            + ". Retrying combat movement.",
+            this);
+        loggedCombatPathFailure = true;
+    }
+
+    private void LogCombatStatusIfDue(float deltaTime)
+    {
+        if (!IsAlive || !IsCombatEngaged || currentTarget == null)
+        {
+            combatStatusLogTimer = 0f;
+            return;
+        }
+
+        combatStatusLogTimer += deltaTime;
+        if (combatStatusLogTimer < CombatStatusLogIntervalSeconds)
+        {
+            return;
+        }
+
+        float reportedInterval = combatStatusLogTimer;
+        combatStatusLogTimer = 0f;
+
+        bool isMoving = IsMoving;
+        bool isAttacking = attackInProgress;
+        bool isAligningHorizontally = !IsKnockedBack
+            && !isAttacking
+            && combatMovementPurpose == "aligning horizontally with target";
+        string action;
+        if (IsKnockedBack)
+        {
+            action = "being knocked back";
+        }
+        else if (isAttacking)
+        {
+            action = !attackHasImpacted
+                ? "attacking (wind-up)"
+                : Time.time < attackAnimationEndTime
+                    ? "attacking (recovery animation)"
+                    : "attacking (impact resolved)";
+        }
+        else if (combatSlotRetryTimer > 0f)
+        {
+            action = combatMovementPurpose + ": "
+                + (string.IsNullOrEmpty(combatMovementRetryReason)
+                    ? "retry delay"
+                    : combatMovementRetryReason);
+        }
+        else if (IsAttackPositionLocked)
+        {
+            action = "holding position during attack lock";
+        }
+        else if (isMoving)
+        {
+            action = combatMovementPurpose;
+        }
+        else if (HasFailedPathRequest)
+        {
+            action = "stationary with a failed path request";
+        }
+        else if (!HasSettledMovement)
+        {
+            action = combatMovementPurpose + " (stationary; movement has not settled)";
+        }
+        else if (Time.time < nextAttackAllowedTime)
+        {
+            action = "holding position until attack cooldown ends";
+        }
+        else if (!IsWithinAttackRange(currentTarget))
+        {
+            action = "holding position outside attack range";
+        }
+        else if (!IsAttackPositionReady(currentTarget))
+        {
+            action = "holding position; attack position is not ready";
+        }
+        else
+        {
+            action = "in attack position and ready to attack";
+        }
+
+        Debug.Log(
+            "[Combat status] " + name + " engaged with '" + currentTarget.name
+            + "': " + action + " for " + reportedInterval.ToString("0.0")
+            + "s; moving=" + isMoving
+            + ", attacking=" + isAttacking
+            + ", aligningHorizontally=" + isAligningHorizontally
+            + ", pathSettled=" + HasSettledMovement
+            + ", movementPurpose=" + combatMovementPurpose
+            + ", pathRequest=" + HasPathRequest
+            + ", requestedDestination="
+            + (HasPathRequest ? RequestedDestination.ToString() : "none")
+            + ", encounterParticipants="
+            + (combatEncounter != null ? combatEncounter.ParticipantCount.ToString() : "none")
+            + ", position=" + transform.position
+            + ", targetPosition=" + currentTarget.transform.position
+            + ", targetDistance="
+            + Vector2.Distance(transform.position, currentTarget.transform.position).ToString("0.00")
+            + ", movementSpeed=" + MovementSpeed.ToString("0.00")
+            + ", attackCooldownRemaining="
+            + Mathf.Max(0f, nextAttackAllowedTime - Time.time).ToString("0.00")
+            + "s, movementRetryRemaining="
+            + Mathf.Max(0f, combatSlotRetryTimer).ToString("0.00")
+            + "s, pathFailed=" + HasFailedPathRequest + ".",
+            this);
     }
 
     private bool MoveTowardCombatTarget(Combatant target)
@@ -1048,6 +1340,7 @@ public abstract class Combatant : Mover
         float gridCellSize = mapSettings != null ? mapSettings.gridCellSize : 0f;
         if (gridCellSize <= 0f)
         {
+            combatMovementPurpose = "approaching target";
             UpdateFacingFromDirection(target.transform.position - transform.position);
             MoveTo(target.transform.position, GetEffectiveAttackRange(gridCellSize));
             return true;
@@ -1058,6 +1351,7 @@ public abstract class Combatant : Mover
         float rowAlignmentTolerance = gridCellSize * 0.05f;
         if (Mathf.Abs(transform.position.y - rowCenter) > rowAlignmentTolerance)
         {
+            combatMovementPurpose = "aligning horizontally with target";
             MoveTo(new Vector3(transform.position.x, rowCenter, transform.position.z));
             UpdateFacingFromDirection(new Vector2(
                 target.transform.position.x - transform.position.x,
@@ -1081,6 +1375,7 @@ public abstract class Combatant : Mover
             destinationX = Mathf.Clamp(destinationX, mapMinimum.x + mapInset, mapMaximum.x - mapInset);
         }
 
+        combatMovementPurpose = "approaching target horizontally";
         UpdateFacingFromDirection(new Vector2(
             target.transform.position.x - transform.position.x,
             0f));
@@ -1139,6 +1434,7 @@ public abstract class Combatant : Mover
 
     private void HoldPositionForAttack(float duration)
     {
+        combatMovementPurpose = "holding position for attack";
         attackPositionLockedUntil = Mathf.Max(
             attackPositionLockedUntil,
             Time.time + duration);
@@ -1219,6 +1515,7 @@ public abstract class Combatant : Mover
             }
 
             attackInProgress = true;
+            combatMovementPurpose = "attacking";
             attackWindupTimer = combatSettings.attackWindupSeconds;
             attackHasImpacted = false;
             float animationDuration = combatSettings.attackWindupSeconds
@@ -1425,10 +1722,26 @@ public abstract class Combatant : Mover
             return;
         }
 
+        int encounterParticipantCount = combatEncounter != null
+            ? combatEncounter.ParticipantCount
+            : 0;
+        Debug.Log(
+            "[Combat] " + name + " died"
+            + (killer != null ? " to '" + killer.name + "'" : "")
+            + "; encounter participants before cleanup: "
+            + encounterParticipantCount + ".",
+            this);
         IsAlive = false;
         IsCombatEngaged = false;
+        combatStatusLogTimer = 0f;
         ReleaseCombatEncounter();
         activeCombatants.Remove(this);
+        currentTarget = null;
+        detectionTimer = 0f;
+        combatSideDirection = 0f;
+        loggedCombatSlotFailure = false;
+        loggedCombatPathFailure = false;
+        ResetAttack(false);
         StopMoving();
         OnDeath(killer);
         Destroy(gameObject);

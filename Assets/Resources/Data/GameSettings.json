@@ -222,6 +222,7 @@
         "monsterReactionTimeSeconds": 0.8,
         "detectionIntervalReactionTimeMultiplier": 1,
         "detectionRangeCells": 6,
+        "circularDetectionRangeCells": 3,
         "attackHitPositions": {
             "male": [
                 { "x": 1, "y": 1, "z": 160 },

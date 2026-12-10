@@ -79,6 +79,16 @@ public class Mover : MonoBehaviour
         get { return hasPathRequest && !pathCompleted && pathWaypoints.Count == 0; }
     }
 
+    protected bool HasPathRequest
+    {
+        get { return hasPathRequest; }
+    }
+
+    protected Vector3 RequestedDestination
+    {
+        get { return requestedDestination; }
+    }
+
     protected bool IsMoving
     {
         get { return movementDirection.sqrMagnitude > 0f; }

@@ -39,6 +39,7 @@ public class UIManager : MonoBehaviour
     [SerializeField] private GameObject roadEndpointPrefab;
     [SerializeField] private LineRenderer roadPreviewPrefab;
     [SerializeField] private Sprite villagerOffscreenIndicatorSprite;
+    [SerializeField] private Sprite incomingMonsterIcon;
     [SerializeField] private VillagerHoverTooltip villagerHoverTooltipPrefab;
     [SerializeField] private ResourceHoverTooltip resourceHoverTooltipPrefab;
     [SerializeField] private ResourceHoverTooltip communityStorageHoverTooltipPrefab;
@@ -60,13 +61,16 @@ public class UIManager : MonoBehaviour
     private readonly Dictionary<string, SkillActionHandler> skillActionHandlersById =
         new Dictionary<string, SkillActionHandler>(System.StringComparer.OrdinalIgnoreCase);
     private readonly List<Image> villagerOffscreenIndicators = new List<Image>();
+    private readonly List<Image> incomingMonsterOffscreenIndicators = new List<Image>();
     private readonly List<Vector2> visibleIndicatorScreenPositions = new List<Vector2>();
     private readonly List<DamagePopupState> damagePopups = new List<DamagePopupState>();
     private const int InitialResourceDisplayCount = 3;
     private const float TopBarActionButtonWidth = 120f;
     private const float TopBarActionValueWidth = 80f;
     private bool loggedMissingVillagerIndicator;
+    private bool loggedMissingIncomingMonsterIndicator;
     private bool loggedMissingVillagerCamera;
+    private bool loggedMissingIncomingMonsterCamera;
     private bool loggedMissingVillagerPlayer;
     private bool loggedInvalidVillagerDetailsPanel;
     private bool loggedInvalidUICanvas;
@@ -630,6 +634,12 @@ public class UIManager : MonoBehaviour
     {
         UpdateDamagePopups();
         visibleIndicatorScreenPositions.Clear();
+        UpdateVillagerOffscreenIndicators();
+        UpdateIncomingMonsterIndicators();
+    }
+
+    private void UpdateVillagerOffscreenIndicators()
+    {
         if (!settings.trackVillagers)
         {
             HideUnusedVillagerIndicators(0);
@@ -676,10 +686,6 @@ public class UIManager : MonoBehaviour
         }
 
         Rect cameraBounds = villagerTrackingCamera.pixelRect;
-        Vector2 screenCenter = cameraBounds.center;
-        Vector2 halfBounds = new Vector2(
-            Mathf.Max(0f, cameraBounds.width * 0.5f - settings.villagerIndicatorEdgeInset),
-            Mathf.Max(0f, cameraBounds.height * 0.5f - settings.villagerIndicatorEdgeInset));
         int visibleIndicatorCount = 0;
 
         foreach (VillagerRecord record in player.Villagers)
@@ -692,41 +698,13 @@ public class UIManager : MonoBehaviour
                 continue;
             }
 
-            Vector3 screenPosition = villagerTrackingCamera.WorldToScreenPoint(villager.transform.position);
-            bool isOffscreen = screenPosition.z <= 0f
-                || screenPosition.x < cameraBounds.xMin
-                || screenPosition.x > cameraBounds.xMax
-                || screenPosition.y < cameraBounds.yMin
-                || screenPosition.y > cameraBounds.yMax;
-            if (!isOffscreen)
+            if (!TryGetOffscreenIndicatorPosition(
+                    villager.transform.position,
+                    cameraBounds,
+                    out Vector2 indicatorScreenPosition))
             {
                 continue;
             }
-
-            Vector2 direction = new Vector2(screenPosition.x, screenPosition.y) - screenCenter;
-            if (screenPosition.z <= 0f)
-            {
-                direction = -direction;
-            }
-
-            if (direction.sqrMagnitude <= Mathf.Epsilon)
-            {
-                continue;
-            }
-
-            direction.Normalize();
-            float distanceToEdge = Mathf.Min(
-                Mathf.Abs(direction.x) > Mathf.Epsilon
-                    ? halfBounds.x / Mathf.Abs(direction.x)
-                    : float.PositiveInfinity,
-                Mathf.Abs(direction.y) > Mathf.Epsilon
-                    ? halfBounds.y / Mathf.Abs(direction.y)
-                    : float.PositiveInfinity);
-            Vector2 indicatorScreenPosition = screenCenter + direction * distanceToEdge;
-            indicatorScreenPosition = FindAvailableIndicatorPosition(
-                indicatorScreenPosition,
-                direction,
-                cameraBounds);
 
             if (!TryCreateVillagerIndicator(visibleIndicatorCount))
             {
@@ -735,19 +713,90 @@ public class UIManager : MonoBehaviour
             }
 
             Image indicator = villagerOffscreenIndicators[visibleIndicatorCount];
-            if (TryPositionVillagerIndicator(indicator, indicatorScreenPosition))
+            if (TryPositionOffscreenIndicator(indicator, indicatorScreenPosition))
             {
-                SetVillagerIndicatorVisible(indicator, true);
+                SetIndicatorVisible(indicator, true);
                 visibleIndicatorScreenPositions.Add(indicatorScreenPosition);
                 visibleIndicatorCount++;
             }
             else
             {
-                SetVillagerIndicatorVisible(indicator, false);
+                SetIndicatorVisible(indicator, false);
             }
         }
 
         HideUnusedVillagerIndicators(visibleIndicatorCount);
+    }
+
+    private void UpdateIncomingMonsterIndicators()
+    {
+        MonsterManager monsterManager = MonsterManager.Instance;
+        if (monsterManager == null)
+        {
+            HideUnusedIncomingMonsterIndicators(0);
+            return;
+        }
+
+        if (villagerTrackingCamera == null)
+        {
+            villagerTrackingCamera = UnityEngine.Camera.main;
+        }
+
+        if (villagerTrackingCamera == null)
+        {
+            if (!loggedMissingIncomingMonsterCamera)
+            {
+                Debug.LogError(
+                    "Incoming monster tracking requires a camera tagged MainCamera.",
+                    this);
+                loggedMissingIncomingMonsterCamera = true;
+            }
+
+            HideUnusedIncomingMonsterIndicators(0);
+            return;
+        }
+
+        Rect cameraBounds = villagerTrackingCamera.pixelRect;
+        int visibleIndicatorCount = 0;
+
+        foreach (Monster monster in monsterManager.Monsters)
+        {
+            if (monster == null
+                || !monster.isActiveAndEnabled
+                || !monsterManager.IsAttackSpawned(monster)
+                || !monster.IsIncomingToVillageCenter)
+            {
+                continue;
+            }
+
+            if (!TryGetOffscreenIndicatorPosition(
+                    monster.transform.position,
+                    cameraBounds,
+                    out Vector2 indicatorScreenPosition))
+            {
+                continue;
+            }
+
+            if (!TryCreateIncomingMonsterIndicator(visibleIndicatorCount))
+            {
+                HideUnusedIncomingMonsterIndicators(visibleIndicatorCount);
+                return;
+            }
+
+            Image indicator = incomingMonsterOffscreenIndicators[visibleIndicatorCount];
+            if (TryPositionOffscreenIndicator(indicator, indicatorScreenPosition))
+            {
+                SetIndicatorVisible(indicator, true);
+                visibleIndicatorScreenPositions.Add(indicatorScreenPosition);
+                visibleIndicatorCount++;
+            }
+            else
+            {
+                SetIndicatorVisible(indicator, false);
+            }
+        }
+
+        HideUnusedIncomingMonsterIndicators(visibleIndicatorCount);
     }
 
     private bool TryGetSelectedVillagerForIndicator(out Villager villager)
@@ -1020,6 +1069,58 @@ public class UIManager : MonoBehaviour
         GUI.matrix = previousMatrix;
     }
 
+    private bool TryGetOffscreenIndicatorPosition(
+        Vector3 worldPosition,
+        Rect cameraBounds,
+        out Vector2 indicatorScreenPosition)
+    {
+        indicatorScreenPosition = Vector2.zero;
+        if (villagerTrackingCamera == null)
+        {
+            return false;
+        }
+
+        Vector3 screenPosition = villagerTrackingCamera.WorldToScreenPoint(worldPosition);
+        bool isOffscreen = screenPosition.z <= 0f
+            || screenPosition.x < cameraBounds.xMin
+            || screenPosition.x > cameraBounds.xMax
+            || screenPosition.y < cameraBounds.yMin
+            || screenPosition.y > cameraBounds.yMax;
+        if (!isOffscreen)
+        {
+            return false;
+        }
+
+        Vector2 screenCenter = cameraBounds.center;
+        Vector2 direction = new Vector2(screenPosition.x, screenPosition.y) - screenCenter;
+        if (screenPosition.z <= 0f)
+        {
+            direction = -direction;
+        }
+
+        if (direction.sqrMagnitude <= Mathf.Epsilon)
+        {
+            return false;
+        }
+
+        direction.Normalize();
+        Vector2 halfBounds = new Vector2(
+            Mathf.Max(0f, cameraBounds.width * 0.5f - settings.villagerIndicatorEdgeInset),
+            Mathf.Max(0f, cameraBounds.height * 0.5f - settings.villagerIndicatorEdgeInset));
+        float distanceToEdge = Mathf.Min(
+            Mathf.Abs(direction.x) > Mathf.Epsilon
+                ? halfBounds.x / Mathf.Abs(direction.x)
+                : float.PositiveInfinity,
+            Mathf.Abs(direction.y) > Mathf.Epsilon
+                ? halfBounds.y / Mathf.Abs(direction.y)
+                : float.PositiveInfinity);
+        indicatorScreenPosition = FindAvailableIndicatorPosition(
+            screenCenter + direction * distanceToEdge,
+            direction,
+            cameraBounds);
+        return true;
+    }
+
     private Vector2 FindAvailableIndicatorPosition(
         Vector2 basePosition,
         Vector2 direction,
@@ -1074,7 +1175,7 @@ public class UIManager : MonoBehaviour
         return basePosition;
     }
 
-    private bool TryPositionVillagerIndicator(Image indicator, Vector2 screenPosition)
+    private bool TryPositionOffscreenIndicator(Image indicator, Vector2 screenPosition)
     {
         Canvas canvas = indicator.canvas;
         RectTransform parentRectTransform = indicator.transform.parent as RectTransform;
@@ -1083,7 +1184,7 @@ public class UIManager : MonoBehaviour
             if (!loggedInvalidUICanvas)
             {
                 Debug.LogError(
-                    "The villager off-screen indicator must be a UI Image under a Canvas.",
+                    "Off-screen indicators must be UI Images under a Canvas.",
                     this);
                 loggedInvalidUICanvas = true;
             }
@@ -1110,19 +1211,44 @@ public class UIManager : MonoBehaviour
 
     private bool TryCreateVillagerIndicator(int index)
     {
-        if (index < villagerOffscreenIndicators.Count)
+        return TryCreateOffscreenIndicator(
+            villagerOffscreenIndicators,
+            villagerOffscreenIndicatorSprite,
+            "Villager",
+            index,
+            ref loggedMissingVillagerIndicator);
+    }
+
+    private bool TryCreateIncomingMonsterIndicator(int index)
+    {
+        return TryCreateOffscreenIndicator(
+            incomingMonsterOffscreenIndicators,
+            incomingMonsterIcon,
+            "IncomingMonster",
+            index,
+            ref loggedMissingIncomingMonsterIndicator);
+    }
+
+    private bool TryCreateOffscreenIndicator(
+        List<Image> indicators,
+        Sprite sprite,
+        string indicatorName,
+        int index,
+        ref bool loggedMissingSprite)
+    {
+        if (index < indicators.Count)
         {
-            return villagerOffscreenIndicators[index] != null;
+            return indicators[index] != null;
         }
 
-        if (villagerOffscreenIndicatorSprite == null)
+        if (sprite == null)
         {
-            if (!loggedMissingVillagerIndicator)
+            if (!loggedMissingSprite)
             {
                 Debug.LogError(
-                    "Villager tracking is enabled, but no off-screen indicator Sprite is assigned.",
+                    indicatorName + " tracking is enabled, but no off-screen indicator Sprite is assigned.",
                     this);
-                loggedMissingVillagerIndicator = true;
+                loggedMissingSprite = true;
             }
 
             return false;
@@ -1134,7 +1260,7 @@ public class UIManager : MonoBehaviour
         }
 
         GameObject indicatorObject = new GameObject(
-            "VillagerOffscreenIndicator_" + index,
+            indicatorName + "OffscreenIndicator_" + index,
             typeof(RectTransform),
             typeof(CanvasRenderer),
             typeof(Image));
@@ -1148,11 +1274,11 @@ public class UIManager : MonoBehaviour
         indicatorRectTransform.localRotation = Quaternion.identity;
 
         Image indicator = indicatorObject.GetComponent<Image>();
-        indicator.sprite = villagerOffscreenIndicatorSprite;
+        indicator.sprite = sprite;
         indicator.preserveAspect = true;
         indicator.raycastTarget = false;
         indicatorObject.SetActive(false);
-        villagerOffscreenIndicators.Add(indicator);
+        indicators.Add(indicator);
         return true;
     }
 
@@ -1226,11 +1352,21 @@ public class UIManager : MonoBehaviour
     {
         for (int index = firstHiddenIndex; index < villagerOffscreenIndicators.Count; index++)
         {
-            SetVillagerIndicatorVisible(villagerOffscreenIndicators[index], false);
+            SetIndicatorVisible(villagerOffscreenIndicators[index], false);
         }
     }
 
-    private void SetVillagerIndicatorVisible(Image indicator, bool isVisible)
+    private void HideUnusedIncomingMonsterIndicators(int firstHiddenIndex)
+    {
+        for (int index = firstHiddenIndex;
+            index < incomingMonsterOffscreenIndicators.Count;
+            index++)
+        {
+            SetIndicatorVisible(incomingMonsterOffscreenIndicators[index], false);
+        }
+    }
+
+    private void SetIndicatorVisible(Image indicator, bool isVisible)
     {
         if (indicator != null && indicator.gameObject.activeSelf != isVisible)
         {

@@ -5,6 +5,22 @@
         "minimumVillagerDistance": 30,
         "spawnPositionAttemptsPerInterval": 100
     },
+    "attacks": [
+        {
+            "id": "Skeletons",
+            "activeOnStart": true,
+            "gameTimeBeforeFirstAttackSeconds": 600,
+            "minimumIntervalSeconds": 300,
+            "maximumIntervalSeconds": 600,
+            "monsters": [
+                {
+                    "monsterId": "Skeleton",
+                    "minimumAmount": 2,
+                    "maximumAmount": 4
+                }
+            ]
+        }
+    ],
     "monsters": [
         {
             "id": "Boar",
@@ -82,6 +98,7 @@
                 "monsterReactionTimeSeconds": 0.8,
                 "detectionIntervalReactionTimeMultiplier": 1,
                 "detectionRangeCells": 6,
+                "circularDetectionRangeCells": 3,
                 "attackHitPositions": [
                     {
                         "bodyParts": [
@@ -215,6 +232,7 @@
                 "monsterReactionTimeSeconds": 0.8,
                 "detectionIntervalReactionTimeMultiplier": 1,
                 "detectionRangeCells": 6,
+                "circularDetectionRangeCells": 3,
                 "attackHitPositions": [
                      {
                         "bodyParts": [

@@ -172,6 +172,7 @@ public class MonsterDataCollection
 {
     public MonsterSpawnSettings spawnSettings;
     public MonsterDefinition[] monsters;
+    public MonsterAttackDefinition[] attacks;
 }
 
 [Serializable]
@@ -179,6 +180,45 @@ public class MonsterDataRecordCollection
 {
     public MonsterSpawnSettings spawnSettings;
     public MonsterDefinitionRecord[] monsters;
+    public MonsterAttackRecord[] attacks;
+}
+
+[Serializable]
+public class MonsterAttackRecord
+{
+    public string id;
+    public bool activeOnStart;
+    public float gameTimeBeforeFirstAttackSeconds;
+    public float minimumIntervalSeconds;
+    public float maximumIntervalSeconds;
+    public MonsterAttackMonsterAmountRecord[] monsters;
+}
+
+[Serializable]
+public class MonsterAttackMonsterAmountRecord
+{
+    public string monsterId;
+    public int minimumAmount;
+    public int maximumAmount;
+}
+
+[Serializable]
+public class MonsterAttackDefinition
+{
+    public string id;
+    public bool activeOnStart;
+    public float gameTimeBeforeFirstAttackSeconds;
+    public float minimumIntervalSeconds;
+    public float maximumIntervalSeconds;
+    public MonsterAttackMonsterAmountDefinition[] monsters;
+}
+
+[Serializable]
+public class MonsterAttackMonsterAmountDefinition
+{
+    public string monsterId;
+    public int minimumAmount;
+    public int maximumAmount;
 }
 
 [Serializable]
@@ -310,6 +350,7 @@ public class MonsterCombatSettingsRecord
     public float monsterReactionTimeSeconds = 0.8f;
     public float detectionIntervalReactionTimeMultiplier = 1f;
     public int detectionRangeCells = 6;
+    public int circularDetectionRangeCells = 3;
     public int knockbackCells;
     // Despite the legacy name, these are ordered animation frames.
     public MonsterAttackFrameRecord[] attackHitPositions;
@@ -696,6 +737,7 @@ public class CombatSettings
     public float monsterReactionTimeSeconds = 0.8f;
     public float detectionIntervalReactionTimeMultiplier = 1f;
     public int detectionRangeCells = 6;
+    public int circularDetectionRangeCells = 3;
     public int knockbackCells;
     public GenderedArmMotion attackHitPositions = new GenderedArmMotion
     {

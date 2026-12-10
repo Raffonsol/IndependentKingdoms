@@ -155,6 +155,21 @@ public class MapManager : MonoBehaviour
         return paths;
     }
 
+    public bool TryGetFirstRoadStartPosition(out Vector3 position)
+    {
+        position = Vector3.zero;
+        if (roads.Count == 0
+            || roads[0] == null
+            || roads[0].keyPoints == null
+            || roads[0].keyPoints.Count == 0)
+        {
+            return false;
+        }
+
+        position = roads[0].keyPoints[0];
+        return true;
+    }
+
     public ResourceObject[] GetRegisteredResourceObjects()
     {
         ResourceObject[] result = new ResourceObject[registeredResourceObjects.Count];
@@ -3985,6 +4000,125 @@ public class MapManager : MonoBehaviour
 
         position = GridCellToWorldPosition(selectedCell, settings.gridCellSize);
         position.z = MapCenter.z;
+        return true;
+    }
+
+    public bool TryGetRandomAttackSpawnPosition(
+        Vector3 destination,
+        int edgePositionAttempts,
+        out Vector3 position)
+    {
+        position = Vector3.zero;
+        if (settings == null
+            || settings.gridCellSize <= 0f
+            || mapSize.x <= 0f
+            || mapSize.y <= 0f
+            || edgePositionAttempts <= 0)
+        {
+            return false;
+        }
+
+        Vector2 mapMinimum = (Vector2)MapCenter - mapSize * 0.5f;
+        Vector2 mapMaximum = (Vector2)MapCenter + mapSize * 0.5f;
+        int minimumCellX = Mathf.FloorToInt(mapMinimum.x / settings.gridCellSize);
+        int minimumCellY = Mathf.FloorToInt(mapMinimum.y / settings.gridCellSize);
+        int maximumCellX = Mathf.CeilToInt(mapMaximum.x / settings.gridCellSize) - 1;
+        int maximumCellY = Mathf.CeilToInt(mapMaximum.y / settings.gridCellSize) - 1;
+        if (maximumCellX < minimumCellX || maximumCellY < minimumCellY)
+        {
+            return false;
+        }
+
+        List<Vector2Int> edgeCells = new List<Vector2Int>();
+        for (int x = minimumCellX; x <= maximumCellX; x++)
+        {
+            edgeCells.Add(new Vector2Int(x, minimumCellY));
+            if (maximumCellY != minimumCellY)
+            {
+                edgeCells.Add(new Vector2Int(x, maximumCellY));
+            }
+        }
+
+        for (int y = minimumCellY + 1; y < maximumCellY; y++)
+        {
+            edgeCells.Add(new Vector2Int(minimumCellX, y));
+            if (maximumCellX != minimumCellX)
+            {
+                edgeCells.Add(new Vector2Int(maximumCellX, y));
+            }
+        }
+
+        if (edgeCells.Count == 0)
+        {
+            return false;
+        }
+
+        HashSet<Vector2Int> occupiedActorCells = GetOccupiedActorCells();
+        Vector2Int centerCell = WorldPositionToGridCell(MapCenter, settings.gridCellSize);
+        int attemptCount = Mathf.Min(edgePositionAttempts, edgeCells.Count);
+        for (int attempt = 0; attempt < attemptCount; attempt++)
+        {
+            int edgeIndex = UnityEngine.Random.Range(0, edgeCells.Count);
+            Vector2Int edgeCell = edgeCells[edgeIndex];
+            edgeCells.RemoveAt(edgeIndex);
+            Vector2Int inwardStep = new Vector2Int(
+                Math.Sign(centerCell.x - edgeCell.x),
+                Math.Sign(centerCell.y - edgeCell.y));
+            if (inwardStep == Vector2Int.zero)
+            {
+                inwardStep = new Vector2Int(0, 1);
+            }
+
+            Vector2Int candidate = edgeCell;
+            while (candidate.x >= minimumCellX
+                && candidate.x <= maximumCellX
+                && candidate.y >= minimumCellY
+                && candidate.y <= maximumCellY)
+            {
+                if (TryGetAttackSpawnPosition(
+                        candidate,
+                        destination,
+                        occupiedActorCells,
+                        out position))
+                {
+                    return true;
+                }
+
+                candidate += inwardStep;
+            }
+        }
+
+        return false;
+    }
+
+    private bool TryGetAttackSpawnPosition(
+        Vector2Int cell,
+        Vector3 destination,
+        HashSet<Vector2Int> occupiedActorCells,
+        out Vector3 position)
+    {
+        position = Vector3.zero;
+        if (!IsCellInsideMap(cell)
+            || !IsCellAvailableForMovement(cell)
+            || IsCellOccupiedForResourceSpawn(cell, false)
+            || occupiedActorCells.Contains(cell))
+        {
+            return false;
+        }
+
+        Vector3 candidatePosition = GridCellToWorldPosition(cell, settings.gridCellSize);
+        candidatePosition.z = MapCenter.z;
+        if (!TryFindPath(
+                candidatePosition,
+                destination,
+                0f,
+                out _,
+                false))
+        {
+            return false;
+        }
+
+        position = candidatePosition;
         return true;
     }
 

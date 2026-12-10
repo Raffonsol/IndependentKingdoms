@@ -220,6 +220,7 @@ MonoBehaviour:
   roadEndpointPrefab: {fileID: 4726614355224352886, guid: db5709a2e7025584faef6d9ec1d61171, type: 3}
   roadPreviewPrefab: {fileID: -4482451744762148520, guid: 1ec9c2ebad1c0004fb91ec2410c3c082, type: 3}
   villagerOffscreenIndicatorSprite: {fileID: 4803081123936338435, guid: e6143bf695aae254995cb40b26dbe3c9, type: 3}
+  incomingMonsterIcon: {fileID: 2021265377548640494, guid: ff6e214893771d44986a95e6b62522bb, type: 3}
   villagerHoverTooltipPrefab: {fileID: 5239101218344244992, guid: 5475a189b8c1c514984ab5b3a9637ea4, type: 3}
   resourceHoverTooltipPrefab: {fileID: 5239101218344244992, guid: c5f8e0065b2341c99e2a04cab65eb7d5, type: 3}
   communityStorageHoverTooltipPrefab: {fileID: 5239101218344244992, guid: f6ac0a4aa277432b8298cc75839ca48a, type: 3}

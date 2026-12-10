@@ -12,6 +12,7 @@ public class GameSaveSnapshot
 {
     public int version;
     public string savedAtUtc;
+    public float elapsedGameTimeSeconds;
     public bool hasSavedSummonVillagerManaCost;
     public int summonVillagerManaCost;
     public GameSaveResourceAmount[] playerResources;
@@ -23,6 +24,7 @@ public class GameSaveSnapshot
     public GameSaveCommunityStorage[] communityStorages;
     public GameSaveRoad[] roads;
     public GameSaveMonster[] monsters;
+    public GameSaveMonsterAttackSchedule[] monsterAttackSchedules;
     public string[] messages;
     [NonSerialized] public bool hasLegacyResourceTransforms;
 }
@@ -70,6 +72,18 @@ public class GameSaveMonster
     public GameSavePosition position;
     public float health;
     public int factionId;
+    public bool isAttackSpawned;
+    public bool isMarchingToVillageCenter;
+    public GameSavePosition marchTargetPosition;
+}
+
+[Serializable]
+public class GameSaveMonsterAttackSchedule
+{
+    public string attackId;
+    public bool isActive;
+    public float nextAttackTime;
+    public int nextCountdownIndex;
 }
 
 [Serializable]
@@ -217,7 +231,7 @@ public class GameSaveCell
 
 public static class GameSaveManager
 {
-    private const int CurrentSaveVersion = 10;
+    private const int CurrentSaveVersion = 11;
     private const string SaveDirectoryName = "Saves";
     public const string DefaultSlotName = "default";
 
@@ -294,6 +308,14 @@ public static class GameSaveManager
             return false;
         }
 
+        if (!monsterManager.RestoreAttackSchedule(
+                snapshot.elapsedGameTimeSeconds,
+                snapshot.monsterAttackSchedules))
+        {
+            pendingSnapshot = null;
+            return false;
+        }
+
         if (!messageSystem.RestoreMessages(snapshot.messages))
         {
             pendingSnapshot = null;
@@ -322,6 +344,7 @@ public static class GameSaveManager
         {
             version = CurrentSaveVersion,
             savedAtUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
+            elapsedGameTimeSeconds = monsterManager.ElapsedGameTimeSeconds,
             hasSavedSummonVillagerManaCost = true,
             summonVillagerManaCost = player.SummonVillagerManaCost,
             playerResources = CapturePlayerResources(player),
@@ -333,6 +356,7 @@ public static class GameSaveManager
             communityStorages = CaptureCommunityStorages(mapManager),
             roads = CaptureRoads(mapManager),
             monsters = CaptureMonsters(monsterManager),
+            monsterAttackSchedules = monsterManager.GetAttackSchedulesForSave(),
             messages = messageSystem.GetMessagesForSave()
         };
 
@@ -344,6 +368,7 @@ public static class GameSaveManager
             || capturedSnapshot.communityStorages == null
             || capturedSnapshot.roads == null
             || capturedSnapshot.monsters == null
+            || capturedSnapshot.monsterAttackSchedules == null
             || capturedSnapshot.messages == null)
         {
             return false;
@@ -778,7 +803,7 @@ public static class GameSaveManager
     private static bool UpgradeVersion9Snapshot(GameSaveSnapshot snapshot)
     {
         snapshot.waterCells = new GameSaveCell[0];
-        snapshot.version = CurrentSaveVersion;
+        snapshot.version = 10;
         return true;
     }
 
@@ -1356,7 +1381,12 @@ public static class GameSaveManager
                 definitionId = monster.DefinitionId,
                 position = CapturePosition(monster.transform.position),
                 health = monster.Health,
-                factionId = monster.FactionId
+                factionId = monster.FactionId,
+                isAttackSpawned = monsterManager.IsAttackSpawned(monster),
+                isMarchingToVillageCenter = monster.IsMarchingToVillageCenter,
+                marchTargetPosition = monster.IsMarchingToVillageCenter
+                    ? CapturePosition(monster.MarchTargetPosition)
+                    : null
             });
         }
 
@@ -1980,7 +2010,9 @@ public static class GameSaveManager
             || snapshot.outcrops == null
             || snapshot.communityStorages == null
             || snapshot.roads == null
-            || snapshot.monsters == null)
+            || snapshot.monsters == null
+            || snapshot.monsterAttackSchedules == null
+            || !IsFiniteNonnegative(snapshot.elapsedGameTimeSeconds))
         {
             return false;
         }
@@ -1989,6 +2021,44 @@ public static class GameSaveManager
         if (gameData == null)
         {
             return false;
+        }
+
+        if (gameData.monsterAttackDefinitions == null
+            || snapshot.monsterAttackSchedules.Length
+                != gameData.monsterAttackDefinitions.Length)
+        {
+            return false;
+        }
+
+        HashSet<string> savedAttackIds = new HashSet<string>();
+        foreach (GameSaveMonsterAttackSchedule schedule in snapshot.monsterAttackSchedules)
+        {
+            MonsterAttackDefinition definition = null;
+            if (schedule != null)
+            {
+                foreach (MonsterAttackDefinition candidate in gameData.monsterAttackDefinitions)
+                {
+                    if (candidate != null && candidate.id == schedule.attackId)
+                    {
+                        definition = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (schedule == null
+                || definition == null
+                || !savedAttackIds.Add(schedule.attackId)
+                || schedule.isActive != definition.activeOnStart
+                || !IsFiniteNonnegative(schedule.nextAttackTime)
+                || schedule.nextCountdownIndex < 0
+                || schedule.nextCountdownIndex > 5
+                || (!schedule.isActive
+                    && (schedule.nextAttackTime != 0f
+                        || schedule.nextCountdownIndex != 0)))
+            {
+                return false;
+            }
         }
 
         if (snapshot.hasSavedSummonVillagerManaCost
@@ -2166,7 +2236,12 @@ public static class GameSaveManager
                 || string.IsNullOrWhiteSpace(monster.definitionId)
                 || !IsValidPosition(monster.position)
                 || !IsFinitePositive(monster.health)
-                || monster.factionId < 0)
+                || monster.factionId < 0
+                || (monster.isAttackSpawned != monster.isMarchingToVillageCenter)
+                || (monster.isMarchingToVillageCenter
+                    && !IsValidPosition(monster.marchTargetPosition))
+                || (!monster.isMarchingToVillageCenter
+                    && monster.marchTargetPosition != null))
             {
                 return false;
             }

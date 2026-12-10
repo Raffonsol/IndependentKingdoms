@@ -60,6 +60,7 @@ public class GameData
     public StoneCraftingByproductSettings stoneCraftingByproductSettings;
     public MonsterSpawnSettings monsterSpawnSettings;
     public MonsterDefinition[] monsterDefinitions;
+    public MonsterAttackDefinition[] monsterAttackDefinitions;
     public ResourceDefinition[] resourceDefinitions;
     public ItemDefinition[] itemDefinitions;
     public ResourceObjectDefinition[] resourceObjectDefinitions;
@@ -472,6 +473,7 @@ public class GameData
             stoneCraftingByproductSettings = gameSettings.stoneCraftingByproductSettings,
             monsterSpawnSettings = monsterData.spawnSettings,
             monsterDefinitions = monsterData.monsters,
+            monsterAttackDefinitions = monsterData.attacks,
             resourceDefinitions = LoadResourceDefinitions(),
             itemDefinitions = LoadItemDefinitions(),
             resourceObjectDefinitions = resourceObjectData.resourceObjects,
@@ -1399,11 +1401,12 @@ public class GameData
             if (collection == null
                 || collection.spawnSettings == null
                 || collection.monsters == null
-                || collection.monsters.Length == 0)
+                || collection.monsters.Length == 0
+                || collection.attacks == null)
             {
                 Debug.LogError(
                     "Monster data at Resources/" + MonsterDataResourcePath
-                    + ".json must define spawnSettings and at least one monster.");
+                    + ".json must define spawnSettings, at least one monster, and an attacks array.");
                 return new MonsterDataCollection();
             }
 
@@ -1444,7 +1447,7 @@ public class GameData
                     || !IsFinite(record.rightBackLegOffset.y))
                 {
                     Debug.LogError(
-                        "Monster data contains an invalid definition or attackHitPositions frame at index "
+                        "Monster data contains an invalid definition, combat setting, or attackHitPositions frame at index "
                         + index + ".");
                     return new MonsterDataCollection();
                 }
@@ -1597,10 +1600,114 @@ public class GameData
                 return new MonsterDataCollection();
             }
 
+            MonsterAttackDefinition[] attacks =
+                new MonsterAttackDefinition[collection.attacks.Length];
+            for (int attackIndex = 0; attackIndex < collection.attacks.Length; attackIndex++)
+            {
+                MonsterAttackRecord attack = collection.attacks[attackIndex];
+                if (attack == null
+                    || string.IsNullOrWhiteSpace(attack.id)
+                    || attack.id.IndexOfAny(new[] { '/', '\\' }) >= 0
+                    || !IsFinitePositive(attack.gameTimeBeforeFirstAttackSeconds)
+                    || attack.gameTimeBeforeFirstAttackSeconds < 10f
+                    || !IsFinitePositive(attack.minimumIntervalSeconds)
+                    || attack.minimumIntervalSeconds < 10f
+                    || !IsFinitePositive(attack.maximumIntervalSeconds)
+                    || attack.maximumIntervalSeconds < attack.minimumIntervalSeconds
+                    || attack.monsters == null
+                    || attack.monsters.Length == 0)
+                {
+                    Debug.LogError(
+                        "Monster attack data contains an invalid definition at index "
+                        + attackIndex + ".");
+                    return new MonsterDataCollection();
+                }
+
+                for (int previousIndex = 0; previousIndex < attackIndex; previousIndex++)
+                {
+                    if (string.Equals(
+                            collection.attacks[previousIndex].id,
+                            attack.id,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        Debug.LogError("Monster attack IDs must be unique.");
+                        return new MonsterDataCollection();
+                    }
+                }
+
+                MonsterAttackMonsterAmountDefinition[] monsterAmounts =
+                    new MonsterAttackMonsterAmountDefinition[attack.monsters.Length];
+                for (int amountIndex = 0; amountIndex < attack.monsters.Length; amountIndex++)
+                {
+                    MonsterAttackMonsterAmountRecord amount = attack.monsters[amountIndex];
+                    MonsterDefinition monsterDefinition = null;
+                    if (amount != null)
+                    {
+                        foreach (MonsterDefinition definition in definitions)
+                        {
+                            if (string.Equals(
+                                    definition.id,
+                                    amount.monsterId,
+                                    StringComparison.OrdinalIgnoreCase))
+                            {
+                                monsterDefinition = definition;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (amount == null
+                        || monsterDefinition == null
+                        || amount.minimumAmount <= 0
+                        || amount.maximumAmount < amount.minimumAmount
+                        || amount.maximumAmount == int.MaxValue)
+                    {
+                        Debug.LogError(
+                            "Monster attack '" + attack.id
+                            + "' contains an invalid monster ID or amount range.");
+                        return new MonsterDataCollection();
+                    }
+
+                    for (int previousAmountIndex = 0;
+                        previousAmountIndex < amountIndex;
+                        previousAmountIndex++)
+                    {
+                        if (string.Equals(
+                                attack.monsters[previousAmountIndex].monsterId,
+                                amount.monsterId,
+                                StringComparison.OrdinalIgnoreCase))
+                        {
+                            Debug.LogError(
+                                "Monster attack '" + attack.id
+                                + "' must not list the same monster more than once.");
+                            return new MonsterDataCollection();
+                        }
+                    }
+
+                    monsterAmounts[amountIndex] = new MonsterAttackMonsterAmountDefinition
+                    {
+                        monsterId = monsterDefinition.id,
+                        minimumAmount = amount.minimumAmount,
+                        maximumAmount = amount.maximumAmount
+                    };
+                }
+
+                attacks[attackIndex] = new MonsterAttackDefinition
+                {
+                    id = attack.id,
+                    activeOnStart = attack.activeOnStart,
+                    gameTimeBeforeFirstAttackSeconds = attack.gameTimeBeforeFirstAttackSeconds,
+                    minimumIntervalSeconds = attack.minimumIntervalSeconds,
+                    maximumIntervalSeconds = attack.maximumIntervalSeconds,
+                    monsters = monsterAmounts
+                };
+            }
+
             return new MonsterDataCollection
             {
                 spawnSettings = spawnSettings,
-                monsters = definitions
+                monsters = definitions,
+                attacks = attacks
             };
         }
         catch (ArgumentException exception)
@@ -1908,6 +2015,7 @@ public class GameData
             detectionIntervalReactionTimeMultiplier =
                 settings.detectionIntervalReactionTimeMultiplier,
             detectionRangeCells = settings.detectionRangeCells,
+            circularDetectionRangeCells = settings.circularDetectionRangeCells,
             knockbackCells = settings.knockbackCells
         };
     }
@@ -1961,6 +2069,8 @@ public class GameData
             && IsFiniteNonNegative(settings.monsterReactionTimeSeconds)
             && IsFinitePositive(settings.detectionIntervalReactionTimeMultiplier)
             && settings.detectionRangeCells > 0
+            && settings.circularDetectionRangeCells > 0
+            && settings.circularDetectionRangeCells < settings.detectionRangeCells
             && settings.knockbackCells >= 0
             && AreValidMonsterAttackFrames(settings.attackHitPositions);
     }
@@ -3493,11 +3603,14 @@ public class GameData
                 || combatSettings.monsterReactionTimeSeconds < 0f
                 || combatSettings.detectionIntervalReactionTimeMultiplier <= 0f
                 || combatSettings.detectionRangeCells <= 0
+                || combatSettings.circularDetectionRangeCells <= 0
+                || combatSettings.circularDetectionRangeCells >= combatSettings.detectionRangeCells
                 || combatSettings.knockbackCells < 0
                 || !AreValidGenderedArmMotionPoints(combatSettings.attackHitPositions))
             {
                 Debug.LogError(
-                    "Combat settings must define valid combat values and male/female attack positions.");
+                    "Combat settings must define valid combat values, a circular detection range smaller "
+                    + "than the cone range, and male/female attack positions.");
                 return new GameSettingsCollection();
             }
 
