@@ -224,6 +224,9 @@
         {"type": "LastPart","value": "anna",
             "worksForMen": false,"worksForWomen": true
         },
+        {"type": "FirstPart","value": "Anna",
+            "worksForMen": false,"worksForWomen": true
+        },
          {"type": "LastPart","value": "enne",
             "worksForMen": false,"worksForWomen": true
         },
@@ -554,7 +557,11 @@
         { "searchText": "Md", "replacementText": "Mwin" },
         { "searchText": "Mn", "replacementText": "Mien" },
         { "searchText": "Ee", "replacementText": "Enne" },
+        { "searchText": "Annaenne", "replacementText": "Anne" },
         { "searchText": "tl", "replacementText": "tyl" },
+        { "searchText": "Igl", "replacementText": "Grola" },
+        { "searchText": "Aie", "replacementText": "Peter" },
+        { "searchText": "lnc", "replacementText": "len" },
         { "searchText": "iai", "replacementText": "i" }
     ]
 }

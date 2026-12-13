@@ -200,7 +200,8 @@ public class Villager : Combatant
     private VillagerJobController jobController;
     private VillagerStorageSelector storageSelector;
     private VillagerHandMotion handMotion;
-    private bool isPlayingHuntingAttackAnimation;
+    private bool isPlayingItemCombatAnimation;
+    private readonly HashSet<JobType> missingWorkAnimationErrorsLogged = new HashSet<JobType>();
     private Transform villagerRightArm;
     private readonly List<CarryAnimationPartState> carryAnimationParts =
         new List<CarryAnimationPartState>();
@@ -1548,35 +1549,69 @@ public class Villager : Combatant
         PlayArmMotion(motion.GetPositions(Person.isMale), duration);
     }
 
-    internal void PlayForagingBodyMotion(JobAnimationFrameRecord[] frames, float duration)
+    internal void PlayJobWorkAnimation(
+        JobDefinition definition,
+        VillagerItemType? fallbackItemType)
     {
-        PlayBodyPartMotion(frames, duration);
+        if (definition == null)
+        {
+            Debug.LogError("Cannot play a job work animation without a job definition.", this);
+            return;
+        }
+
+        if (definition.workAnimationFrames != null && definition.workAnimationFrames.Length > 0)
+        {
+            PlayBodyPartMotion(
+                definition.workAnimationFrames,
+                definition.handMotionDurationSeconds);
+            return;
+        }
+
+        if (fallbackItemType.HasValue
+            && GameData.Instance.TryGetItemDefinition(
+                fallbackItemType.Value,
+                out ItemDefinition itemDefinition)
+            && itemDefinition.defaultAnimation != null)
+        {
+            PlayBodyPartMotion(
+                itemDefinition.defaultAnimation.frames,
+                itemDefinition.defaultAnimation.durationSeconds);
+            return;
+        }
+
+        if (missingWorkAnimationErrorsLogged.Add(definition.jobType))
+        {
+            Debug.LogError(
+                "Job '" + definition.jobType
+                + "' needs a work animation, but neither the job nor its item definition provides one.",
+                this);
+        }
     }
 
     protected override void PlayCombatAttackAnimation(float duration)
     {
-        if (jobController != null
-            && jobController.TryGetHuntingAttackAnimation(
-                out JobAnimationFrameRecord[] frames,
-                out float animationDuration))
+        if (TryGetEquippedItemDefinition(out ItemDefinition itemDefinition)
+            && itemDefinition.defaultAnimation != null)
         {
-            isPlayingHuntingAttackAnimation = true;
-            PlayBodyPartMotion(frames, animationDuration);
+            isPlayingItemCombatAnimation = true;
+            PlayBodyPartMotion(
+                itemDefinition.defaultAnimation.frames,
+                itemDefinition.defaultAnimation.durationSeconds);
             return;
         }
 
-        isPlayingHuntingAttackAnimation = false;
+        isPlayingItemCombatAnimation = false;
         base.PlayCombatAttackAnimation(duration);
     }
 
     protected override void CancelCombatAttackAnimation()
     {
-        if (isPlayingHuntingAttackAnimation && handMotion != null)
+        if (isPlayingItemCombatAnimation && handMotion != null)
         {
             handMotion.CancelBodyHit();
         }
 
-        isPlayingHuntingAttackAnimation = false;
+        isPlayingItemCombatAnimation = false;
     }
 
     protected override ArmMotionPoint[] GetCombatAttackMotionPositions()
@@ -1588,13 +1623,7 @@ public class Villager : Combatant
 
     protected override bool CanTargetCombatant(Combatant target)
     {
-        if (JobAssignment != JobType.Hunter)
-        {
-            return true;
-        }
-
-        Monster monster = target as Monster;
-        return monster != null && monster.CanBeHunted;
+        return jobController == null || jobController.CanTargetCombatant(target);
     }
 
     internal int GetResourceInventoryAmountForJob(ResourceType resourceType)
@@ -1909,11 +1938,6 @@ public class Villager : Combatant
         isAtHomeAnnexWorkPosition = false;
         SetAnnexWorkHousePlotException(null);
         TeleportToPosition(entrancePosition, true);
-    }
-
-    internal void PlayHomeWorkMotion(JobAnimationFrameRecord[] frames, float duration)
-    {
-        PlayBodyPartMotion(frames, duration);
     }
 
     private void PlayBodyPartMotion(JobAnimationFrameRecord[] frames, float duration)

@@ -400,7 +400,7 @@ public class VillagerInfoPanel : MonoBehaviour
                 || definition.workType == JobWorkType.FieldGathering
                 || definition.workType == JobWorkType.Production
                 || definition.workType == JobWorkType.Hauling
-                || definition.workType == JobWorkType.Hunting);
+                || definition.workType == JobWorkType.Combat);
     }
 
     private static string GetVillagerName(Villager villager)

@@ -7,7 +7,9 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
 {
     private Villager villager;
     [SerializeField] private Text titleText;
+    [SerializeField] private RectTransform jobOptionsViewport;
     [SerializeField] private RectTransform jobOptionsContainer;
+    private ScrollRect jobOptionsScrollRect;
     private bool initialized;
 
     private void Awake()
@@ -44,6 +46,7 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
         titleText.text = string.IsNullOrEmpty(fullName)
             ? "Assign Job"
             : "Assign Job: " + fullName;
+        jobOptionsScrollRect.verticalNormalizedPosition = 1f;
     }
 
     private bool Initialize()
@@ -53,14 +56,35 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
             return true;
         }
 
-        if (titleText == null || jobOptionsContainer == null)
+        if (titleText == null
+            || jobOptionsViewport == null
+            || jobOptionsContainer == null
+            || jobOptionsContainer.parent != jobOptionsViewport)
         {
             Debug.LogError(
-                "The job assignment panel requires scene-authored title and job-options references.",
+                "The job assignment panel requires scene-authored title, viewport, and job-options references.",
                 this);
             return false;
         }
 
+        RectTransform scrollView = jobOptionsViewport.parent as RectTransform;
+        ScrollRect scrollRect = scrollView != null
+            ? scrollView.GetComponent<ScrollRect>()
+            : null;
+        if (scrollRect == null
+            || scrollRect.viewport != jobOptionsViewport
+            || scrollRect.content != jobOptionsContainer
+            || scrollRect.horizontal
+            || !scrollRect.vertical
+            || jobOptionsViewport.GetComponent<RectMask2D>() == null)
+        {
+            Debug.LogError(
+                "The job assignment panel requires a scene-authored vertical ScrollRect and masked viewport.",
+                this);
+            return false;
+        }
+
+        jobOptionsScrollRect = scrollRect;
         initialized = true;
 
         Array jobTypes = Enum.GetValues(typeof(JobType));
@@ -79,7 +103,7 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
                     || definition.workType == JobWorkType.FieldGathering
                     || definition.workType == JobWorkType.Production
                     || definition.workType == JobWorkType.Hauling
-                    || definition.workType == JobWorkType.Hunting);
+                    || definition.workType == JobWorkType.Combat);
             bool isAssignable = isSupportedWorkType;
             Button jobButton = CreateButton(
                 jobOptionsContainer,
@@ -94,6 +118,11 @@ public class VillagerJobAssignmentPanel : MonoBehaviour
             jobButton.onClick.AddListener(() => SelectJob(selectedJob));
         }
 
+        float contentHeight = Mathf.Max(jobOptionsViewport.rect.height, rowIndex * 36f);
+        jobOptionsContainer.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Vertical,
+            contentHeight);
+        jobOptionsScrollRect.verticalNormalizedPosition = 1f;
         return true;
     }
 

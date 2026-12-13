@@ -1,10 +1,71 @@
 {
     "itemDefinitions": [
-        { "type": "Axe", "iconIndex": 0, "heldSpriteKey": "axe0", "attackDamage": 16, "attackRange": 1.5, "harvestResourceType": "Wood" },
-        { "type": "Pickaxe", "iconIndex": 1, "heldSpriteKey": "pickaxe0", "attackDamage": 16, "attackRange": 1.5, "harvestResourceType": "Stone" },
-        { "type": "Sword", "iconIndex": 2, "heldSpriteKey": "sword0", "attackDamage": 30, "attackRange": 1.5, "harvestResourceType": "" },
+        {
+            "type": "Axe", "iconIndex": 0, "heldSpriteKey": "axe0", "attackDamage": 16, "attackRange": 1.5,
+            "harvestResourceType": "Wood",
+            "defaultAnimation": {
+                "durationSeconds": 0.35,
+                "frames": [
+                    { "bodyParts": [{ "name": "rightArm", "position": { "x": 1, "y": 1, "z": 160 } }] },
+                    { "bodyParts": [{ "name": "rightArm", "position": { "x": -0.4, "y": 1, "z": 260 } }] }
+                ]
+            }
+        },
+        {
+            "type": "Pickaxe", "iconIndex": 1, "heldSpriteKey": "pickaxe0", "attackDamage": 16, "attackRange": 1.5,
+            "harvestResourceType": "Stone",
+            "defaultAnimation": {
+                "durationSeconds": 0.35,
+                "frames": [
+                    { "bodyParts": [{ "name": "rightArm", "position": { "x": 1, "y": 1, "z": 160 } }] },
+                    { "bodyParts": [{ "name": "rightArm", "position": { "x": -0.4, "y": 1, "z": 260 } }] }
+                ]
+            }
+        },
+        {
+            "type": "Sword", "iconIndex": 2, "heldSpriteKey": "sword0", "attackDamage": 30, "attackRange": 1.9,
+            "harvestResourceType": "",
+            "defaultAnimation": {
+                "durationSeconds": 0.35,
+                "frames": [
+                    { "bodyParts": [{ "name": "rightArm", "position": { "x": 1, "y": 1, "z": 160 } }] },
+                    { "bodyParts": [{ "name": "rightArm", "position": { "x": -0.4, "y": 1, "z": 260 } }] }
+                ]
+            }
+        },
         { "type": "SwordAndShield", "iconIndex": 3, "heldSpriteKey": "swordShield0", "attackDamage": 30, "attackRange": 1.5, "harvestResourceType": "" },
-        { "type": "Spear", "iconIndex": 4, "heldSpriteKey": "spear0", "attackDamage": 28, "attackRange": 2.5, "harvestResourceType": "" },
+        {
+            "type": "Spear", "iconIndex": 4, "heldSpriteKey": "spear0", "attackDamage": 28, "attackRange": 2.5,
+            "harvestResourceType": "",
+            "defaultAnimation": {
+                "durationSeconds": 1,
+                "frames": [
+                    {
+                        "bodyParts": [
+                            { "name": "rightArm", "position": { "x": -0.26, "y": 0.1899999976158142, "z": -28.899993896484375 } },
+                            { "name": "rightHandHeld", "position": { "x": -0.4099999964237213, "y": -0.6100000143051147, "z": 27.35000228881836 } },
+                            { "name": "leftArm", "position": { "x": -0.10999999940395355, "y": -0.07999999821186066, "z": -8.839996337890625 } }
+                        ]
+                    },
+                    {
+                        "bodyParts": [
+                            { "name": "torso", "position": { "x": -0.20, "y": 0.02, "z": 14.659998893737793 } },
+                            { "name": "rightArm", "position": { "x": -0.37, "y": 0.4300000071525574, "z": -45.5 } },
+                            { "name": "rightHandHeld", "position": { "x": -0.9200000166893005, "y": -0.800000011920929, "z": 27.35000228881836 } },
+                            { "name": "leftArm", "position": { "x": -0.10999999940395355, "y": -0.07999999821186066, "z": -30.989990234375 } }
+                        ]
+                    },
+                    {
+                        "bodyParts": [
+                            { "name": "torso", "position": { "x": -0.36000001430511475, "y": -0.14000000059604645, "z": 39.399993896484375 } },
+                            { "name": "rightArm", "position": { "x": -0.10000000149011612, "y": 0.8899999856948853, "z": -97.39999389648438 } },
+                            { "name": "rightHandHeld", "position": { "x": -0.6800000071525574, "y": -1.7699999809265137, "z": 54.40000534057617 } },
+                            { "name": "leftArm", "position": { "x": -0.9399999976158142, "y": 0.23000000417232513, "z": -85.79998779296875 } }
+                        ]
+                    }
+                ]
+            }
+        },
         { "type": "SpearAndShield", "iconIndex": 5, "heldSpriteKey": "spearShield0", "attackDamage": 28, "attackRange": 2.5, "harvestResourceType": "" },
         { "type": "Bow", "iconIndex": 6, "heldSpriteKey": "bow0", "attackDamage": 30, "attackRange": 12.5, "harvestResourceType": "" },
         { "type": "Staff", "iconIndex": 7, "heldSpriteKey": "staff0", "attackDamage": 40, "attackRange": 10.5, "harvestResourceType": "" }

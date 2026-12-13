@@ -732,6 +732,7 @@ public class CombatSettings
     public float attackRecoverySeconds = 0.65f;
     public float attackCooldownSeconds = 0.5f;
     public float combatSlotRetrySeconds = 0.75f;
+    public float damageFlashDurationSeconds = 0.2f;
     public float runningSpeed = 4f;
     public float knockbackDurationPerCellSeconds = 0.3f;
     public float monsterReactionTimeSeconds = 0.8f;
@@ -829,6 +830,7 @@ public class ItemDefinition
     public float attackRange;
     public bool hasHarvestResourceType;
     public ResourceType harvestResourceType;
+    public ItemAnimationDefinition defaultAnimation;
 }
 
 [Serializable]
@@ -840,6 +842,21 @@ public class ItemDefinitionJson
     public float attackDamage;
     public float attackRange;
     public string harvestResourceType;
+    public ItemAnimationDefinitionJson defaultAnimation;
+}
+
+[Serializable]
+public class ItemAnimationDefinition
+{
+    public float durationSeconds;
+    public JobAnimationFrameRecord[] frames;
+}
+
+[Serializable]
+public class ItemAnimationDefinitionJson
+{
+    public float durationSeconds;
+    public JobAnimationFrameRecord[] frames;
 }
 
 [Serializable]
@@ -1019,8 +1036,13 @@ public enum JobWorkType
     FieldGathering,
     Production,
     Combat,
-    Hauling,
-    Hunting
+    Hauling
+}
+
+public enum CombatTargetFilterType
+{
+    CanBeHunted,
+    MaximumDistance
 }
 
 public enum HaulerTaskType
@@ -1045,6 +1067,7 @@ public class JobDefinitionJson
     public bool gatherAnyAvailableResource;
     public string[] resourceTypes;
     public string requiredEquippedItemType;
+    public CombatTargetFilterJson[] combatTargetFilters;
     public int harvestAmount;
     public float gatheringDistance;
     public float gatheringPauseDurationSeconds;
@@ -1065,6 +1088,7 @@ public class JobDefinition
     public ResourceType[] resourceTypes;
     public bool requiresEquippedItem;
     public VillagerItemType? requiredEquippedItemType;
+    public CombatTargetFilter[] combatTargetFilters;
     public int harvestAmount;
     public float gatheringDistance;
     public float gatheringPauseDurationSeconds;
@@ -1073,6 +1097,20 @@ public class JobDefinition
     public JobAnimationFrameRecord[] workAnimationFrames;
     public float workMotionIntervalSeconds;
     public ProductionRecipeDefinition[] productionRecipes;
+}
+
+[Serializable]
+public class CombatTargetFilterJson
+{
+    public string filterType;
+    public float maximumDistanceCells;
+}
+
+[Serializable]
+public class CombatTargetFilter
+{
+    public CombatTargetFilterType filterType;
+    public float maximumDistanceCells;
 }
 
 [Serializable]

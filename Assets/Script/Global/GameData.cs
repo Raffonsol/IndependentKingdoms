@@ -620,17 +620,21 @@ public class GameData
                     return new JobDefinition[0];
                 }
 
-                if ((jobType == JobType.Hunter) != (workType == JobWorkType.Hunting))
-                {
-                    Debug.LogError("Hunter must use the Hunting work type, and vice versa.");
-                    return new JobDefinition[0];
-                }
-
                 if ((jobType == JobType.Explorer) != (workType == JobWorkType.Exploration)
                     || (workType == JobWorkType.Exploration && record.needsAnnex))
                 {
                     Debug.LogError(
                         "Explorer must use the Exploration work type and cannot require an annex.");
+                    return new JobDefinition[0];
+                }
+
+                if (workType != JobWorkType.Combat
+                    && record.combatTargetFilters != null
+                    && record.combatTargetFilters.Length > 0)
+                {
+                    Debug.LogError(
+                        "Job '" + jobType
+                        + "' defines combat target filters but does not use the Combat work type.");
                     return new JobDefinition[0];
                 }
 
@@ -641,7 +645,7 @@ public class GameData
                         || !IsFiniteNonNegative(record.gatheringPauseDurationSeconds)
                         || !IsFinitePositive(record.resourceSearchRetrySeconds)
                         || !IsFinitePositive(record.handMotionDurationSeconds)
-                        || !AreValidJobAnimationFrames(record.workAnimationFrames)
+                        || !AreValidOptionalJobAnimationFrames(record.workAnimationFrames)
                         || record.resourceTypes == null)
                     {
                         Debug.LogError(
@@ -727,7 +731,7 @@ public class GameData
                         || !IsFinitePositive(record.handMotionDurationSeconds)
                         || !IsFinitePositive(record.workMotionIntervalSeconds)
                         || record.workMotionIntervalSeconds < record.handMotionDurationSeconds
-                        || !AreValidJobAnimationFrames(record.workAnimationFrames))
+                        || !AreValidOptionalJobAnimationFrames(record.workAnimationFrames))
                     {
                         Debug.LogError(
                             "Production job '" + jobType
@@ -815,32 +819,79 @@ public class GameData
                     definition.workAnimationFrames = record.workAnimationFrames;
                     definition.workMotionIntervalSeconds = record.workMotionIntervalSeconds;
                 }
-                else if (workType == JobWorkType.Hunting)
+                else if (workType == JobWorkType.Combat)
                 {
-                    if (record.needsAnnex
-                        || !IsFinitePositive(record.resourceSearchRetrySeconds)
-                        || !IsFinitePositive(record.handMotionDurationSeconds)
-                        || !AreValidJobAnimationFrames(record.workAnimationFrames)
-                        || !TryParseEnumName(
-                            record.requiredEquippedItemType,
-                            out VillagerItemType requiredItemType)
-                        || requiredItemType != VillagerItemType.Spear)
+                    if (!IsFinitePositive(record.resourceSearchRetrySeconds))
                     {
                         Debug.LogError(
-                            "Hunter must require a Spear, define a positive search retry and animation duration, "
-                            + "and provide valid attack-animation frames.");
+                            "Combat job '" + jobType
+                            + "' must define a positive target-search retry interval.");
                         return new JobDefinition[0];
                     }
 
-                    definition.requiresEquippedItem = true;
-                    definition.requiredEquippedItemType = requiredItemType;
+                    bool requiresEquippedItem =
+                        !string.IsNullOrWhiteSpace(record.requiredEquippedItemType);
+                    VillagerItemType? requiredEquippedItemType = null;
+                    if (requiresEquippedItem)
+                    {
+                        if (!TryParseEnumName(
+                                record.requiredEquippedItemType,
+                                out VillagerItemType parsedRequiredEquippedItemType))
+                        {
+                            Debug.LogError(
+                                "Combat job '" + jobType
+                                + "' contains an invalid requiredEquippedItemType.");
+                            return new JobDefinition[0];
+                        }
+
+                        requiredEquippedItemType = parsedRequiredEquippedItemType;
+                    }
+
+                    CombatTargetFilterJson[] filterRecords =
+                        record.combatTargetFilters ?? new CombatTargetFilterJson[0];
+                    CombatTargetFilter[] combatTargetFilters =
+                        new CombatTargetFilter[filterRecords.Length];
+                    bool[] foundFilterTypes =
+                        new bool[Enum.GetValues(typeof(CombatTargetFilterType)).Length];
+                    for (int filterIndex = 0; filterIndex < filterRecords.Length; filterIndex++)
+                    {
+                        CombatTargetFilterJson filterRecord = filterRecords[filterIndex];
+                        if (filterRecord == null
+                            || !TryParseEnumName(
+                                filterRecord.filterType,
+                                out CombatTargetFilterType filterType))
+                        {
+                            Debug.LogError(
+                                "Combat job '" + jobType
+                                + "' contains an invalid target filter at index " + filterIndex + ".");
+                            return new JobDefinition[0];
+                        }
+
+                        int filterTypeIndex = Convert.ToInt32(filterType);
+                        if (filterTypeIndex < 0
+                            || filterTypeIndex >= foundFilterTypes.Length
+                            || foundFilterTypes[filterTypeIndex]
+                            || (filterType == CombatTargetFilterType.MaximumDistance
+                                && !IsFinitePositive(filterRecord.maximumDistanceCells)))
+                        {
+                            Debug.LogError(
+                                "Combat job '" + jobType
+                                + "' contains a duplicate target filter or invalid filter settings.");
+                            return new JobDefinition[0];
+                        }
+
+                        foundFilterTypes[filterTypeIndex] = true;
+                        combatTargetFilters[filterIndex] = new CombatTargetFilter
+                        {
+                            filterType = filterType,
+                            maximumDistanceCells = filterRecord.maximumDistanceCells
+                        };
+                    }
+
+                    definition.requiresEquippedItem = requiresEquippedItem;
+                    definition.requiredEquippedItemType = requiredEquippedItemType;
+                    definition.combatTargetFilters = combatTargetFilters;
                     definition.resourceSearchRetrySeconds = record.resourceSearchRetrySeconds;
-                    definition.handMotionDurationSeconds = record.handMotionDurationSeconds;
-                    definition.workAnimationFrames = record.workAnimationFrames;
-                    definition.productionRecipes = new ProductionRecipeDefinition[0];
-                }
-                else if (workType == JobWorkType.Combat)
-                {
                     definition.productionRecipes = new ProductionRecipeDefinition[0];
                 }
                 else if (workType == JobWorkType.Hauling)
@@ -2405,6 +2456,36 @@ public class GameData
                     return new ItemDefinition[0];
                 }
 
+                ItemAnimationDefinitionJson animationRecord =
+                    jsonDefinition.defaultAnimation;
+                if (animationRecord != null
+                    && animationRecord.durationSeconds == 0f
+                    && (animationRecord.frames == null
+                        || animationRecord.frames.Length == 0))
+                {
+                    animationRecord = null;
+                }
+
+                ItemAnimationDefinition defaultAnimation = null;
+                if (animationRecord != null)
+                {
+                    if (!IsFinitePositive(animationRecord.durationSeconds)
+                        || !AreValidJobAnimationFrames(animationRecord.frames))
+                    {
+                        Debug.LogError(
+                            "Item definition for " + itemType
+                            + " contains an invalid defaultAnimation; it must define positive durationSeconds "
+                            + "and valid non-empty frames.");
+                        return new ItemDefinition[0];
+                    }
+
+                    defaultAnimation = new ItemAnimationDefinition
+                    {
+                        durationSeconds = animationRecord.durationSeconds,
+                        frames = animationRecord.frames
+                    };
+                }
+
                 foundTypes[enumIndex] = true;
                 definitions[index] = new ItemDefinition
                 {
@@ -2414,7 +2495,8 @@ public class GameData
                     attackDamage = jsonDefinition.attackDamage,
                     attackRange = jsonDefinition.attackRange,
                     hasHarvestResourceType = hasHarvestResourceType,
-                    harvestResourceType = harvestResourceType
+                    harvestResourceType = harvestResourceType,
+                    defaultAnimation = defaultAnimation
                 };
             }
 
@@ -3598,6 +3680,7 @@ public class GameData
                 || combatSettings.attackRecoverySeconds < 0f
                 || !IsFiniteNonNegative(combatSettings.attackCooldownSeconds)
                 || !IsFinitePositive(combatSettings.combatSlotRetrySeconds)
+                || !IsFinitePositive(combatSettings.damageFlashDurationSeconds)
                 || combatSettings.runningSpeed <= 0f
                 || !IsFinitePositive(combatSettings.knockbackDurationPerCellSeconds)
                 || combatSettings.monsterReactionTimeSeconds < 0f
@@ -3711,6 +3794,11 @@ public class GameData
         }
 
         return true;
+    }
+
+    private static bool AreValidOptionalJobAnimationFrames(JobAnimationFrameRecord[] frames)
+    {
+        return frames == null || frames.Length == 0 || AreValidJobAnimationFrames(frames);
     }
 
     private static bool AreValidGenderedArmMotionPoints(GenderedArmMotion motion)

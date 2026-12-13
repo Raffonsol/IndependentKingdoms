@@ -13,8 +13,12 @@ public abstract class Combatant : Mover
 
     private CombatSettings combatSettings;
     private VillagerHandMotion armMotion;
+    private SpriteRenderer[] damageFlashRenderers;
+    private Color[] damageFlashOriginalColors;
     private Combatant currentTarget;
     private float health;
+    private float damageFlashDurationSeconds;
+    private float damageFlashTimer;
     private float combatSideDirection;
     private float attackWindupTimer;
     private float attackAnimationEndTime;
@@ -576,6 +580,7 @@ public abstract class Combatant : Mover
         }
 
         health = combatSettings.maximumHealth;
+        damageFlashDurationSeconds = combatSettings.damageFlashDurationSeconds;
         IsAlive = true;
         Transform rightArm = FindRightArm();
         if (rightArm != null)
@@ -600,6 +605,7 @@ public abstract class Combatant : Mover
 
     protected override void Update()
     {
+        UpdateDamageFlash(Time.deltaTime);
         if (!IsAlive || combatSettings == null)
         {
             return;
@@ -825,6 +831,7 @@ public abstract class Combatant : Mover
             return;
         }
 
+        StartDamageFlash();
         float damageTaken = Mathf.Min(health, amount);
         health = Mathf.Max(0f, health - damageTaken);
         UIManager uiManager = UIManager.Instance;
@@ -856,6 +863,58 @@ public abstract class Combatant : Mover
         if (health <= 0f)
         {
             Die(attacker);
+        }
+    }
+
+    private void StartDamageFlash()
+    {
+        if (damageFlashRenderers == null)
+        {
+            List<SpriteRenderer> bodyRenderers = new List<SpriteRenderer>();
+            SpriteRenderer[] renderers = GetComponentsInChildren<SpriteRenderer>(true);
+            foreach (SpriteRenderer renderer in renderers)
+            {
+                if (renderer.transform == transform
+                    || renderer.gameObject.name == "CarriedResourceIcon"
+                    || renderer.GetComponentInParent<GroundShadow>() != null)
+                {
+                    continue;
+                }
+
+                bodyRenderers.Add(renderer);
+            }
+
+            damageFlashRenderers = bodyRenderers.ToArray();
+            damageFlashOriginalColors = new Color[damageFlashRenderers.Length];
+            for (int index = 0; index < damageFlashRenderers.Length; index++)
+            {
+                damageFlashOriginalColors[index] = damageFlashRenderers[index].color;
+            }
+        }
+
+        damageFlashTimer = damageFlashDurationSeconds;
+        foreach (SpriteRenderer renderer in damageFlashRenderers)
+        {
+            renderer.color = Color.red;
+        }
+    }
+
+    private void UpdateDamageFlash(float deltaTime)
+    {
+        if (damageFlashTimer <= 0f)
+        {
+            return;
+        }
+
+        damageFlashTimer = Mathf.Max(0f, damageFlashTimer - deltaTime);
+        float fadeProgress = 1f - damageFlashTimer / damageFlashDurationSeconds;
+        for (int index = 0; index < damageFlashRenderers.Length; index++)
+        {
+            SpriteRenderer renderer = damageFlashRenderers[index];
+            if (renderer != null)
+            {
+                renderer.color = Color.Lerp(Color.red, damageFlashOriginalColors[index], fadeProgress);
+            }
         }
     }
 
@@ -1015,7 +1074,7 @@ public abstract class Combatant : Mover
 
     internal bool TryEngageCombatTarget(Combatant target)
     {
-        if ((IsCowardVillager && !IsAssignedHunterTarget(target))
+        if ((IsCowardVillager && !IsAssignedCombatJob())
             || !IsValidEnemy(target))
         {
             return false;
@@ -1025,25 +1084,25 @@ public abstract class Combatant : Mover
         return currentTarget == target;
     }
 
-    private bool IsAssignedHunterTarget(Combatant target)
+    private bool IsAssignedCombatJob()
     {
         Villager villager = this as Villager;
-        Monster monster = target as Monster;
         return villager != null
-            && villager.JobAssignment == JobType.Hunter
-            && monster != null
-            && monster.CanBeHunted;
+            && GameData.Instance.TryGetJobDefinition(
+                villager.JobAssignment,
+                out JobDefinition jobDefinition)
+            && jobDefinition.workType == JobWorkType.Combat;
     }
 
-    internal static bool TryFindNearestHuntableMonster(
-        Villager hunter,
+    internal static bool TryFindNearestCombatTarget(
+        Villager villager,
         MapManager mapManager,
         out Monster monster)
     {
         monster = null;
-        if (hunter == null
-            || !hunter.IsAlive
-            || !hunter.isActiveAndEnabled
+        if (villager == null
+            || !villager.IsAlive
+            || !villager.isActiveAndEnabled
             || mapManager == null
             || mapManager.GridCellSize <= 0f)
         {
@@ -1051,7 +1110,7 @@ public abstract class Combatant : Mover
         }
 
         float nearestDistanceSquared = float.PositiveInfinity;
-        float attackApproachDistance = hunter.AttackRange + mapManager.GridCellSize;
+        float attackApproachDistance = villager.AttackRange + mapManager.GridCellSize;
         for (int index = activeCombatants.Count - 1; index >= 0; index--)
         {
             Combatant combatant = activeCombatants[index];
@@ -1062,13 +1121,13 @@ public abstract class Combatant : Mover
             }
 
             Monster candidate = combatant as Monster;
-            if (candidate == null || !candidate.CanBeHunted || !hunter.IsValidEnemy(candidate))
+            if (candidate == null || !villager.IsValidEnemy(candidate))
             {
                 continue;
             }
 
             if (!mapManager.TryFindPath(
-                    hunter.transform.position,
+                    villager.transform.position,
                     candidate.transform.position,
                     attackApproachDistance,
                     out List<Vector3> waypoints)
@@ -1079,7 +1138,7 @@ public abstract class Combatant : Mover
             }
 
             float distanceSquared =
-                ((Vector2)candidate.transform.position - (Vector2)hunter.transform.position).sqrMagnitude;
+                ((Vector2)candidate.transform.position - (Vector2)villager.transform.position).sqrMagnitude;
             if (distanceSquared < nearestDistanceSquared)
             {
                 nearestDistanceSquared = distanceSquared;

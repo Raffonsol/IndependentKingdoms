@@ -437,7 +437,7 @@ public static class GameSaveManager
         {
             string json = File.ReadAllText(savePath, Encoding.UTF8);
             GameSaveSnapshot loadedSnapshot = JsonUtility.FromJson<GameSaveSnapshot>(json);
-            NormalizeEmptyHomePlaceholders(loadedSnapshot);
+            NormalizeEmptySnapshotPlaceholders(loadedSnapshot);
             if (loadedSnapshot != null && loadedSnapshot.version == 2
                 && !UpgradeVersion2Snapshot(loadedSnapshot))
             {
@@ -539,28 +539,44 @@ public static class GameSaveManager
         return false;
     }
 
-    private static void NormalizeEmptyHomePlaceholders(GameSaveSnapshot snapshot)
+    private static void NormalizeEmptySnapshotPlaceholders(GameSaveSnapshot snapshot)
     {
-        if (snapshot == null || snapshot.villagers == null)
+        if (snapshot == null)
         {
             return;
         }
 
-        foreach (GameSaveVillager villager in snapshot.villagers)
+        if (snapshot.villagers != null)
         {
-            if (villager == null)
+            foreach (GameSaveVillager villager in snapshot.villagers)
             {
-                continue;
-            }
+                if (villager == null)
+                {
+                    continue;
+                }
 
-            if (IsEmptyHomePlaceholder(villager.home))
-            {
-                villager.home = null;
-            }
+                if (IsEmptyHomePlaceholder(villager.home))
+                {
+                    villager.home = null;
+                }
 
-            if (IsEmptyHomePlaceholder(villager.jobWorkplace))
+                if (IsEmptyHomePlaceholder(villager.jobWorkplace))
+                {
+                    villager.jobWorkplace = null;
+                }
+            }
+        }
+
+        if (snapshot.monsters != null)
+        {
+            foreach (GameSaveMonster monster in snapshot.monsters)
             {
-                villager.jobWorkplace = null;
+                if (monster != null
+                    && !monster.isMarchingToVillageCenter
+                    && IsZeroPosition(monster.marchTargetPosition))
+                {
+                    monster.marchTargetPosition = null;
+                }
             }
         }
     }
