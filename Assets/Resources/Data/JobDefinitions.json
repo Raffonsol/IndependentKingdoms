@@ -177,7 +177,7 @@
             "requiredEquippedItemType": "Sword",
             "resourceSearchRetrySeconds": 1,
             "combatTargetFilters": [
-                { "filterType": "MaximumDistance", "maximumDistanceCells": 100 }
+                { "filterType": "MaximumDistance", "maximumDistanceCells": 50 }
             ]
         },
         {

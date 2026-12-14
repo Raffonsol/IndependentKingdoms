@@ -3679,7 +3679,6 @@ public class GameData
                 || combatSettings.attackWindupSeconds <= 0f
                 || combatSettings.attackRecoverySeconds < 0f
                 || !IsFiniteNonNegative(combatSettings.attackCooldownSeconds)
-                || !IsFinitePositive(combatSettings.combatSlotRetrySeconds)
                 || !IsFinitePositive(combatSettings.damageFlashDurationSeconds)
                 || combatSettings.runningSpeed <= 0f
                 || !IsFinitePositive(combatSettings.knockbackDurationPerCellSeconds)

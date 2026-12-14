@@ -2606,6 +2606,30 @@ public class MapManager : MonoBehaviour
         return GetCommunityStorageDepositAmount(inventory) > 0;
     }
 
+    public bool HasCommunityStorageItemDepositCapacity(int carriedItemAmount)
+    {
+        return GetCommunityStorageItemDepositAmount(carriedItemAmount) > 0;
+    }
+
+    public int GetCommunityStorageItemDepositAmount(int carriedItemAmount)
+    {
+        if (carriedItemAmount <= 0 || communityStorageSettings == null)
+        {
+            return 0;
+        }
+
+        int availableCapacity = communityStorageSettings.maximumAmountPerStorage;
+        foreach (CommunityStorage storage in communityStorages)
+        {
+            if (storage != null)
+            {
+                availableCapacity += storage.RemainingCapacity;
+            }
+        }
+
+        return Mathf.Min(carriedItemAmount, Mathf.Max(0, availableCapacity));
+    }
+
     public int GetCommunityStorageDepositAmount(
         IReadOnlyList<VillagerResourceEntry> inventory)
     {

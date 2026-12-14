@@ -170,7 +170,7 @@ public class Monster : Combatant
             attackAnimator.Update(IsKnockedBack ? 0f : Time.deltaTime);
         }
 
-        if (IsAttackPositionLocked || (attackAnimator != null && attackAnimator.IsPlaying))
+        if (attackAnimator != null && attackAnimator.IsPlaying)
         {
             return;
         }

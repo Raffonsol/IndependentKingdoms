@@ -731,7 +731,6 @@ public class CombatSettings
     public float attackWindupSeconds = 0.35f;
     public float attackRecoverySeconds = 0.65f;
     public float attackCooldownSeconds = 0.5f;
-    public float combatSlotRetrySeconds = 0.75f;
     public float damageFlashDurationSeconds = 0.2f;
     public float runningSpeed = 4f;
     public float knockbackDurationPerCellSeconds = 0.3f;

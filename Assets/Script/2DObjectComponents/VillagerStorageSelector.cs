@@ -17,11 +17,16 @@ public class VillagerStorageSelector : MonoBehaviour
     }
 
     public bool TrySelectStorageForDeposit(
-        IReadOnlyList<VillagerResourceEntry> inventory,
+        IReadOnlyList<VillagerResourceEntry> resourceInventory,
+        IReadOnlyList<VillagerInventoryEntry> itemInventory,
+        VillagerItemType? equippedItem,
         out CommunityStorage storage)
     {
         storage = null;
-        if (villager == null || inventory == null || MapManager.Instance == null)
+        if (villager == null
+            || resourceInventory == null
+            || itemInventory == null
+            || MapManager.Instance == null)
         {
             return false;
         }
@@ -32,7 +37,9 @@ public class VillagerStorageSelector : MonoBehaviour
         {
             if (candidate == null
                 || !candidate.isActiveAndEnabled
-                || candidate.GetDepositAmount(inventory) <= 0
+                || (candidate.GetDepositAmount(resourceInventory) <= 0
+                    && (candidate.RemainingCapacity <= 0
+                        || !HasDepositableItem(itemInventory, equippedItem)))
                 || !mapManager.TryGetCommunityStorageEntrancePosition(
                     candidate,
                     out Vector3 entrancePosition))
@@ -50,6 +57,22 @@ public class VillagerStorageSelector : MonoBehaviour
         }
 
         return storage != null;
+    }
+
+    private static bool HasDepositableItem(
+        IReadOnlyList<VillagerInventoryEntry> inventory,
+        VillagerItemType? equippedItem)
+    {
+        foreach (VillagerInventoryEntry entry in inventory)
+        {
+            if (entry != null
+                && entry.amount > (equippedItem == entry.itemType ? 1 : 0))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public bool TrySelectStorageForWithdrawal(

@@ -161,14 +161,17 @@ public class Villager : Combatant
                 || Hunger > settings.boredFoodSeekingHungerThreshold
                 || Fatigue >= settings.homeRestStartFatigueThreshold
                 || Time.time < nextCommunityStorageAttemptTime
-                || resourceInventory.Count == 0)
+                || (resourceInventory.Count == 0
+                    && GetCommunityStorageItemDepositCount() == 0))
             {
                 return false;
             }
 
             MapManager mapManager = MapManager.Instance;
             return mapManager != null
-                && mapManager.HasCommunityStorageDepositCapacity(resourceInventory);
+                && (mapManager.HasCommunityStorageDepositCapacity(resourceInventory)
+                    || mapManager.HasCommunityStorageItemDepositCapacity(
+                        GetCommunityStorageItemDepositCount()));
         }
     }
 
@@ -181,6 +184,38 @@ public class Villager : Combatant
                 ? mapManager.GetCommunityStorageDepositAmount(resourceInventory)
                 : 0;
         }
+    }
+
+    private int GetCommunityStorageItemDepositCount()
+    {
+        int depositableAmount = 0;
+        foreach (VillagerInventoryEntry entry in inventory)
+        {
+            if (entry == null)
+            {
+                continue;
+            }
+
+            int equippedAmount = equippedItem == entry.itemType ? 1 : 0;
+            depositableAmount += Mathf.Max(0, entry.amount - equippedAmount);
+        }
+
+        return depositableAmount;
+    }
+
+    private bool HasCommunityStorageDepositInventory()
+    {
+        foreach (VillagerResourceEntry entry in resourceInventory)
+        {
+            if (entry != null
+                && entry.amount > 0
+                && GameData.Instance.IsCommunityStorageResource(entry.resourceType))
+            {
+                return true;
+            }
+        }
+
+        return GetCommunityStorageItemDepositCount() > 0;
     }
 
     public VillagerBehaviorStage CurrentBehavior
@@ -1383,7 +1418,7 @@ public class Villager : Combatant
         }
 
         bool started = jobController != null && jobController.TryStartProductiveOperation();
-        if (started)
+        if (started && (jobController == null || !jobController.IsWaitingForCombatTarget))
         {
             ClearNoWorkBehavior();
         }
@@ -1414,7 +1449,11 @@ public class Villager : Combatant
             return false;
         }
 
-        if (!storageSelector.TrySelectStorageForDeposit(resourceInventory, out storageTripTarget)
+        if (!storageSelector.TrySelectStorageForDeposit(
+                resourceInventory,
+                inventory,
+                equippedItem,
+                out storageTripTarget)
             && !mapManager.TryCreateCommunityStorage(
                 this,
                 communityStorageSettings.dimensions,
@@ -2025,7 +2064,7 @@ public class Villager : Combatant
             jobController.UpdateRequiredItemAvailability();
         }
 
-        if (IsCombatEngaged || IsAttackPositionLocked)
+        if (IsCombatEngaged)
         {
             if (jobController != null)
             {
@@ -2889,7 +2928,52 @@ public class Villager : Combatant
                 }
             }
 
-            if (resourceInventory.Count == 0)
+            for (int index = inventory.Count - 1; index >= 0; index--)
+            {
+                VillagerInventoryEntry entry = inventory[index];
+                if (entry == null)
+                {
+                    continue;
+                }
+
+                int equippedAmount = equippedItem == entry.itemType ? 1 : 0;
+                int depositableAmount = Mathf.Max(0, entry.amount - equippedAmount);
+                int amountToDeposit = Mathf.Min(
+                    depositableAmount,
+                    storageTripTarget.RemainingCapacity);
+                if (amountToDeposit <= 0
+                    || !mapManager.TryDepositCommunityStorageItem(
+                        storageTripTarget,
+                        entry.itemType,
+                        amountToDeposit))
+                {
+                    continue;
+                }
+
+                if (!TryRemoveInventoryItem(entry.itemType, amountToDeposit))
+                {
+                    Debug.LogError(
+                        "Could not remove a deposited item from the villager's inventory.",
+                        this);
+                    if (!mapManager.TryWithdrawCommunityStorageItem(
+                            storageTripTarget,
+                            entry.itemType,
+                            amountToDeposit,
+                            out int restoredAmount)
+                        || restoredAmount != amountToDeposit)
+                    {
+                        Debug.LogError(
+                            "Could not restore a community-stored item after inventory transfer failed.",
+                            storageTripTarget);
+                    }
+
+                    continue;
+                }
+
+                storageTripMadeProgress = true;
+            }
+
+            if (!HasCommunityStorageDepositInventory())
             {
                 FinishCommunityStorageTrip(true);
                 return;
@@ -3008,7 +3092,9 @@ public class Villager : Combatant
 
         if (storageTripPurpose == StorageTripPurpose.Deposit)
         {
-            return storageTripTarget.GetDepositAmount(resourceInventory) > 0;
+            return storageTripTarget.GetDepositAmount(resourceInventory) > 0
+                || (storageTripTarget.RemainingCapacity > 0
+                    && GetCommunityStorageItemDepositCount() > 0);
         }
 
         return storageTripPurpose == StorageTripPurpose.JobItem
@@ -3027,6 +3113,8 @@ public class Villager : Combatant
         {
             return storageSelector.TrySelectStorageForDeposit(
                     resourceInventory,
+                    inventory,
+                    equippedItem,
                     out storageTripTarget)
                 || mapManager.TryCreateCommunityStorage(
                     this,

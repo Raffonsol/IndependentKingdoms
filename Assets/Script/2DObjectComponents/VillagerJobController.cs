@@ -72,6 +72,7 @@ public class VillagerJobController : MonoBehaviour
     private VillagerItemType haulerItemType;
     private VillagerItemType? haulerCarriedItemType;
     private Monster combatTarget;
+    private bool isWaitingForCombatTarget;
     private int haulerCarriedFoodAmount;
     private int haulerCarriedItemAmount;
     private GameObject lastFoodDeliveryHouse;
@@ -109,6 +110,11 @@ public class VillagerJobController : MonoBehaviour
     public JobType JobAssignment
     {
         get { return jobAssignment; }
+    }
+
+    internal bool IsWaitingForCombatTarget
+    {
+        get { return isWaitingForCombatTarget; }
     }
 
     internal bool CanTargetCombatant(Combatant target)
@@ -537,6 +543,7 @@ public class VillagerJobController : MonoBehaviour
         hasLoggedToolResourceSearchFailure = false;
         workMotionTimer = 0f;
         combatTarget = null;
+        isWaitingForCombatTarget = false;
         nextCombatTargetSearchTime = 0f;
         hasReportedNoCombatTarget = false;
         ClearHaulerTargets();
@@ -630,27 +637,19 @@ public class VillagerJobController : MonoBehaviour
     {
         if (combatTarget != null
             && combatTarget.IsAlive
-            && combatTarget.isActiveAndEnabled)
+            && combatTarget.isActiveAndEnabled
+            && CanTargetCombatant(combatTarget))
         {
-            if (villager.TryEngageCombatTarget(combatTarget))
-            {
-                return true;
-            }
-
-            combatTarget = null;
-            nextCombatTargetSearchTime =
-                Time.time + jobDefinition.resourceSearchRetrySeconds;
+            isWaitingForCombatTarget = false;
+            villager.MoveToPosition(combatTarget.transform.position, villager.AttackRange);
+            return true;
         }
 
         combatTarget = null;
-        if (villager.TryRunLootPickupOperation())
-        {
-            return true;
-        }
 
         if (Time.time < nextCombatTargetSearchTime)
         {
-            return true;
+            return WaitAtHomeForCombatTarget();
         }
 
         MapManager mapManager = MapManager.Instance;
@@ -658,7 +657,7 @@ public class VillagerJobController : MonoBehaviour
         {
             nextCombatTargetSearchTime =
                 Time.time + jobDefinition.resourceSearchRetrySeconds;
-            return true;
+            return WaitAtHomeForCombatTarget();
         }
 
         if (!Combatant.TryFindNearestCombatTarget(
@@ -676,18 +675,26 @@ public class VillagerJobController : MonoBehaviour
 
             nextCombatTargetSearchTime =
                 Time.time + jobDefinition.resourceSearchRetrySeconds;
-            return true;
+            return WaitAtHomeForCombatTarget();
         }
 
         hasReportedNoCombatTarget = false;
-        if (!villager.TryEngageCombatTarget(target))
+        combatTarget = target;
+        isWaitingForCombatTarget = false;
+        villager.MoveToPosition(combatTarget.transform.position, villager.AttackRange);
+        return true;
+    }
+
+    private bool WaitAtHomeForCombatTarget()
+    {
+        isWaitingForCombatTarget = true;
+        if (villager.TryRunCommunityStorageOperation())
         {
-            nextCombatTargetSearchTime =
-                Time.time + jobDefinition.resourceSearchRetrySeconds;
+            isWaitingForCombatTarget = false;
             return true;
         }
 
-        combatTarget = target;
+        villager.ApplyNoWorkDecision(true);
         return true;
     }
 
