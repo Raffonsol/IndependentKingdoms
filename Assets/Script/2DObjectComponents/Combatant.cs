@@ -76,6 +76,11 @@ public abstract class Combatant : Mover
     public bool IsAlive { get; private set; }
     public bool IsCombatEngaged { get; private set; }
     protected bool IsKnockedBack { get; private set; }
+    protected override bool CanUseRoadMovementSpeedBonus
+    {
+        get { return !IsCombatEngaged; }
+    }
+
     private bool IsInKnockback
     {
         get { return IsKnockedBack; }

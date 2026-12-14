@@ -23,6 +23,7 @@ public class Mover : MonoBehaviour
     private Vector3 requestedDestination;
     private Vector2Int requestedDestinationCell;
     private float requestedArrivalDistance;
+    private bool requestedRoadPriority;
     private HousePlotRecord annexWorkHousePlotException;
     private int pathfindingRevision = -1;
     private bool pathCompleted;
@@ -70,6 +71,11 @@ public class Mover : MonoBehaviour
     }
 
     protected virtual bool PrioritizeRoadPaths
+    {
+        get { return true; }
+    }
+
+    protected virtual bool CanUseRoadMovementSpeedBonus
     {
         get { return true; }
     }
@@ -496,9 +502,11 @@ public class Mover : MonoBehaviour
 
         arrivalDistance = Mathf.Max(0f, arrivalDistance);
         Vector2Int destinationCell = WorldPositionToGridCell(targetPosition, mapManager.GridCellSize);
+        bool prioritizeRoads = PrioritizeRoadPaths;
         bool destinationChanged = !hasPathRequest
             || destinationCell != requestedDestinationCell
             || !Mathf.Approximately(requestedArrivalDistance, arrivalDistance)
+            || requestedRoadPriority != prioritizeRoads
             || (pathCompleted
                 && Vector2.Distance(transform.position, targetPosition) > arrivalDistance);
         bool mapChanged = pathfindingRevision != mapManager.PathfindingRevision;
@@ -510,6 +518,7 @@ public class Mover : MonoBehaviour
         requestedDestination = targetPosition;
         requestedDestinationCell = destinationCell;
         requestedArrivalDistance = arrivalDistance;
+        requestedRoadPriority = prioritizeRoads;
         pathfindingRevision = mapManager.PathfindingRevision;
         hasPathRequest = true;
         pathCompleted = false;
@@ -596,7 +605,8 @@ public class Mover : MonoBehaviour
         }
 
         float currentMovementSpeed = movementSpeed;
-        if (mapManager != null
+        if (CanUseRoadMovementSpeedBonus
+            && mapManager != null
             && mapManager.GridCellSize > 0f
             && mapManager.IsWithinRoadMovementRange(transform.position))
         {

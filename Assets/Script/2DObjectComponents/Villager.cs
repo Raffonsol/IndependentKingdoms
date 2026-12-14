@@ -418,6 +418,11 @@ public class Villager : Combatant
         }
     }
 
+    protected override bool PrioritizeRoadPaths
+    {
+        get { return !IsCombatEngaged; }
+    }
+
     private bool TryGetEquippedItemDefinition(out ItemDefinition definition)
     {
         if (equippedItem.HasValue)
