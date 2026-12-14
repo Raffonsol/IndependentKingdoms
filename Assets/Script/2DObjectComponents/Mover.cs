@@ -510,7 +510,13 @@ public class Mover : MonoBehaviour
             || (pathCompleted
                 && Vector2.Distance(transform.position, targetPosition) > arrivalDistance);
         bool mapChanged = pathfindingRevision != mapManager.PathfindingRevision;
-        if (!destinationChanged && !mapChanged)
+        bool pathInvalidated = mapChanged && DoesPathNeedRebuild(mapManager);
+        if (mapChanged && !pathInvalidated)
+        {
+            pathfindingRevision = mapManager.PathfindingRevision;
+        }
+
+        if (!destinationChanged && !pathInvalidated)
         {
             return;
         }
@@ -596,7 +602,10 @@ public class Mover : MonoBehaviour
         if (mapManager != null && pathfindingRevision != mapManager.PathfindingRevision)
         {
             pathfindingRevision = mapManager.PathfindingRevision;
-            RebuildPath(mapManager);
+            if (DoesPathNeedRebuild(mapManager))
+            {
+                RebuildPath(mapManager);
+            }
         }
 
         if (movementSpeed <= 0f || pathWaypoints.Count == 0)
@@ -644,6 +653,50 @@ public class Mover : MonoBehaviour
             pathWaypoints.Clear();
             pathCompleted = true;
         }
+    }
+
+    private bool DoesPathNeedRebuild(MapManager mapManager)
+    {
+        if (!hasPathRequest || pathCompleted)
+        {
+            return false;
+        }
+
+        if (pathWaypoints.Count == 0 || mapManager.GridCellSize <= 0f)
+        {
+            return true;
+        }
+
+        Vector2Int previousCell = nextWaypointIndex > 0
+            ? WorldPositionToGridCell(
+                pathWaypoints[nextWaypointIndex - 1],
+                mapManager.GridCellSize)
+            : WorldPositionToGridCell(transform.position, mapManager.GridCellSize);
+        for (int index = nextWaypointIndex; index < pathWaypoints.Count; index++)
+        {
+            Vector2Int cell = WorldPositionToGridCell(
+                pathWaypoints[index],
+                mapManager.GridCellSize);
+            if (!mapManager.IsCellAvailableForMovement(cell))
+            {
+                return true;
+            }
+
+            Vector2Int direction = cell - previousCell;
+            if (direction.x != 0
+                && direction.y != 0
+                && (!mapManager.IsCellAvailableForMovement(
+                        previousCell + new Vector2Int(direction.x, 0))
+                    || !mapManager.IsCellAvailableForMovement(
+                        previousCell + new Vector2Int(0, direction.y))))
+            {
+                return true;
+            }
+
+            previousCell = cell;
+        }
+
+        return false;
     }
 
     private static Vector2Int WorldPositionToGridCell(Vector3 position, float gridCellSize)

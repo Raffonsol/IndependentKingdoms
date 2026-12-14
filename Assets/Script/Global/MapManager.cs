@@ -6,6 +6,8 @@ using UnityEngine.EventSystems;
 
 public class MapManager : MonoBehaviour
 {
+    private const int PathComponentCacheWorkBudgetPerFrame = 8192;
+
     private const int WaterNorthBit = 1;
     private const int WaterEastBit = 2;
     private const int WaterSouthBit = 4;
@@ -489,6 +491,18 @@ public class MapManager : MonoBehaviour
     private int pathComponentMinimumCellY;
     private int pathComponentWidth;
     private int pathComponentHeight;
+    private int[] pathComponentBuildQueue;
+    private int pathComponentBuildRevision = -1;
+    private int pathComponentBuildMinimumCellX;
+    private int pathComponentBuildMinimumCellY;
+    private int pathComponentBuildWidth;
+    private int pathComponentBuildHeight;
+    private int pathComponentBuildClearIndex;
+    private int pathComponentBuildScanIndex;
+    private int pathComponentBuildQueueHead;
+    private int pathComponentBuildQueueTail;
+    private int pathComponentBuildComponentId;
+    private bool isPathComponentCacheBuilding;
     private readonly Dictionary<Vector2Int, GameObject> waterTileObjects =
         new Dictionary<Vector2Int, GameObject>();
     private WaterTileSpriteSet waterTileSprites;
@@ -4325,7 +4339,9 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
-        if (!IsCellBlocked(startCell) && TryBuildPathComponentCache())
+        if (!IsCellBlocked(startCell)
+            && pathComponentIds != null
+            && pathComponentRevision == PathfindingRevision)
         {
             int startComponent = GetPathComponentId(startCell);
             int goalComponent = GetPathComponentId(goalCell);
@@ -4411,18 +4427,89 @@ public class MapManager : MonoBehaviour
         return false;
     }
 
-    private bool TryBuildPathComponentCache()
+    private void UpdatePathComponentCacheBuild()
     {
-        if (pathComponentIds != null && pathComponentRevision == PathfindingRevision)
+        if (pathComponentRevision == PathfindingRevision)
         {
-            return true;
+            isPathComponentCacheBuilding = false;
+            return;
         }
 
         if (settings == null || settings.gridCellSize <= 0f)
         {
-            return false;
+            return;
         }
 
+        if (!isPathComponentCacheBuilding
+            || pathComponentBuildRevision != PathfindingRevision)
+        {
+            if (!BeginPathComponentCacheBuild())
+            {
+                return;
+            }
+        }
+
+        int workRemaining = PathComponentCacheWorkBudgetPerFrame;
+        int cellCount = pathComponentIds.Length;
+        int cellsToClear = Mathf.Min(workRemaining, cellCount - pathComponentBuildClearIndex);
+        if (cellsToClear > 0)
+        {
+            System.Array.Clear(pathComponentIds, pathComponentBuildClearIndex, cellsToClear);
+            pathComponentBuildClearIndex += cellsToClear;
+            workRemaining -= cellsToClear;
+        }
+
+        while (workRemaining > 0
+            && pathComponentBuildClearIndex >= cellCount
+            && (pathComponentBuildQueueHead < pathComponentBuildQueueTail
+                || pathComponentBuildScanIndex < cellCount))
+        {
+            if (pathComponentBuildQueueHead < pathComponentBuildQueueTail)
+            {
+                ProcessPathComponentBuildCell();
+                workRemaining--;
+                continue;
+            }
+
+            int startIndex = pathComponentBuildScanIndex++;
+            workRemaining--;
+            if (pathComponentIds[startIndex] != 0)
+            {
+                continue;
+            }
+
+            int startX = startIndex % pathComponentBuildWidth;
+            int startY = startIndex / pathComponentBuildWidth;
+            Vector2Int startCell = new Vector2Int(
+                pathComponentBuildMinimumCellX + startX,
+                pathComponentBuildMinimumCellY + startY);
+            if (IsCellBlocked(startCell))
+            {
+                continue;
+            }
+
+            pathComponentBuildComponentId++;
+            pathComponentIds[startIndex] = pathComponentBuildComponentId;
+            pathComponentBuildQueueHead = 0;
+            pathComponentBuildQueueTail = 0;
+            pathComponentBuildQueue[pathComponentBuildQueueTail++] = startIndex;
+        }
+
+        if (pathComponentBuildClearIndex >= cellCount
+            && pathComponentBuildScanIndex >= cellCount
+            && pathComponentBuildQueueHead >= pathComponentBuildQueueTail)
+        {
+            pathComponentRevision = pathComponentBuildRevision;
+            pathComponentMinimumCellX = pathComponentBuildMinimumCellX;
+            pathComponentMinimumCellY = pathComponentBuildMinimumCellY;
+            pathComponentWidth = pathComponentBuildWidth;
+            pathComponentHeight = pathComponentBuildHeight;
+            isPathComponentCacheBuilding = false;
+        }
+    }
+
+    private bool BeginPathComponentCacheBuild()
+    {
         Vector2 mapMinimum = (Vector2)transform.position - mapSize * 0.5f;
         Vector2 mapMaximum = (Vector2)transform.position + mapSize * 0.5f;
         int minimumCellX = Mathf.CeilToInt(mapMinimum.x / settings.gridCellSize);
@@ -4437,81 +4524,76 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
-        int[] componentIds = new int[(int)cellCount];
-        int[] queue = new int[(int)cellCount];
-        int componentId = 0;
-        for (int y = 0; y < height; y++)
+        int requiredCellCount = (int)cellCount;
+        if (pathComponentIds == null || pathComponentIds.Length != requiredCellCount)
         {
-            for (int x = 0; x < width; x++)
-            {
-                int startIndex = y * width + x;
-                Vector2Int startCell = new Vector2Int(
-                    minimumCellX + x,
-                    minimumCellY + y);
-                if (componentIds[startIndex] != 0 || IsCellBlocked(startCell))
-                {
-                    continue;
-                }
-
-                componentId++;
-                componentIds[startIndex] = componentId;
-                int queueHead = 0;
-                int queueTail = 0;
-                queue[queueTail++] = startIndex;
-                while (queueHead < queueTail)
-                {
-                    int currentIndex = queue[queueHead++];
-                    int currentX = currentIndex % width;
-                    int currentY = currentIndex / width;
-                    Vector2Int currentCell = new Vector2Int(
-                        minimumCellX + currentX,
-                        minimumCellY + currentY);
-                    foreach (Vector2Int direction in PathfindingDirections)
-                    {
-                        int neighborX = currentX + direction.x;
-                        int neighborY = currentY + direction.y;
-                        if (neighborX < 0 || neighborX >= width
-                            || neighborY < 0 || neighborY >= height)
-                        {
-                            continue;
-                        }
-
-                        int neighborIndex = neighborY * width + neighborX;
-                        if (componentIds[neighborIndex] != 0)
-                        {
-                            continue;
-                        }
-
-                        Vector2Int neighborCell = new Vector2Int(
-                            minimumCellX + neighborX,
-                            minimumCellY + neighborY);
-                        if (IsCellBlocked(neighborCell))
-                        {
-                            continue;
-                        }
-
-                        bool isDiagonal = direction.x != 0 && direction.y != 0;
-                        if (isDiagonal
-                            && (IsCellBlocked(currentCell + new Vector2Int(direction.x, 0))
-                                || IsCellBlocked(currentCell + new Vector2Int(0, direction.y))))
-                        {
-                            continue;
-                        }
-
-                        componentIds[neighborIndex] = componentId;
-                        queue[queueTail++] = neighborIndex;
-                    }
-                }
-            }
+            pathComponentIds = new int[requiredCellCount];
         }
 
-        pathComponentIds = componentIds;
-        pathComponentRevision = PathfindingRevision;
-        pathComponentMinimumCellX = minimumCellX;
-        pathComponentMinimumCellY = minimumCellY;
-        pathComponentWidth = width;
-        pathComponentHeight = height;
+        if (pathComponentBuildQueue == null
+            || pathComponentBuildQueue.Length != requiredCellCount)
+        {
+            pathComponentBuildQueue = new int[requiredCellCount];
+        }
+
+        pathComponentRevision = -1;
+        pathComponentBuildRevision = PathfindingRevision;
+        pathComponentBuildMinimumCellX = minimumCellX;
+        pathComponentBuildMinimumCellY = minimumCellY;
+        pathComponentBuildWidth = width;
+        pathComponentBuildHeight = height;
+        pathComponentBuildClearIndex = 0;
+        pathComponentBuildScanIndex = 0;
+        pathComponentBuildQueueHead = 0;
+        pathComponentBuildQueueTail = 0;
+        pathComponentBuildComponentId = 0;
+        isPathComponentCacheBuilding = true;
         return true;
+    }
+
+    private void ProcessPathComponentBuildCell()
+    {
+        int currentIndex = pathComponentBuildQueue[pathComponentBuildQueueHead++];
+        int currentX = currentIndex % pathComponentBuildWidth;
+        int currentY = currentIndex / pathComponentBuildWidth;
+        Vector2Int currentCell = new Vector2Int(
+            pathComponentBuildMinimumCellX + currentX,
+            pathComponentBuildMinimumCellY + currentY);
+        foreach (Vector2Int direction in PathfindingDirections)
+        {
+            int neighborX = currentX + direction.x;
+            int neighborY = currentY + direction.y;
+            if (neighborX < 0 || neighborX >= pathComponentBuildWidth
+                || neighborY < 0 || neighborY >= pathComponentBuildHeight)
+            {
+                continue;
+            }
+
+            int neighborIndex = neighborY * pathComponentBuildWidth + neighborX;
+            if (pathComponentIds[neighborIndex] != 0)
+            {
+                continue;
+            }
+
+            Vector2Int neighborCell = new Vector2Int(
+                pathComponentBuildMinimumCellX + neighborX,
+                pathComponentBuildMinimumCellY + neighborY);
+            if (IsCellBlocked(neighborCell))
+            {
+                continue;
+            }
+
+            bool isDiagonal = direction.x != 0 && direction.y != 0;
+            if (isDiagonal
+                && (IsCellBlocked(currentCell + new Vector2Int(direction.x, 0))
+                    || IsCellBlocked(currentCell + new Vector2Int(0, direction.y))))
+            {
+                continue;
+            }
+
+            pathComponentIds[neighborIndex] = pathComponentBuildComponentId;
+            pathComponentBuildQueue[pathComponentBuildQueueTail++] = neighborIndex;
+        }
     }
 
     private int GetPathComponentId(Vector2Int cell)
@@ -6848,6 +6930,7 @@ public class MapManager : MonoBehaviour
     {
         UpdateRuntimeResourceSpawning();
         UpdateRuntimeEnvironmentSpawning();
+        UpdatePathComponentCacheBuild();
         if (!IsWorldInteractionActive)
         {
             return;
