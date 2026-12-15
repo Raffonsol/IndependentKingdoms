@@ -703,7 +703,7 @@ public abstract class Combatant : Mover
         }
 
         UpdateFacingFromDirection(target.transform.position - transform.position);
-        MoveTo(target.transform.position, AttackRange);
+        MoveToMovingTarget(target.transform.position, AttackRange);
         if (HasFailedPathRequest)
         {
             LogCombatPathFailure(target);

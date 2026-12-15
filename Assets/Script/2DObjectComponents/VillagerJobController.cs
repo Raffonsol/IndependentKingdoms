@@ -748,6 +748,10 @@ public class VillagerJobController : MonoBehaviour
         {
             selectedTask = HaulerTaskType.Food;
         }
+        else if (foodPlan.destination.GetStoredResourceAmount(ResourceType.Food) > 0)
+        {
+            selectedTask = HaulerTaskType.Items;
+        }
         else if (Mathf.Approximately(foodPlan.priority, itemPlan.priority))
         {
             selectedTask = lastHaulerTask == HaulerTaskType.Food

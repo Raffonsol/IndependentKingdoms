@@ -492,6 +492,28 @@ public class Mover : MonoBehaviour
 
     protected void MoveTo(Vector3 targetPosition, float arrivalDistance)
     {
+        MoveTo(targetPosition, arrivalDistance, 0f);
+    }
+
+    protected void MoveToMovingTarget(Vector3 targetPosition, float arrivalDistance)
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            MoveTo(targetPosition, arrivalDistance, 0f);
+            return;
+        }
+
+        float destinationReplanThreshold =
+            mapManager.GridCellSize * mapSettings.movingDestinationReplanThresholdCells;
+        MoveTo(targetPosition, arrivalDistance, destinationReplanThreshold);
+    }
+
+    private void MoveTo(
+        Vector3 targetPosition,
+        float arrivalDistance,
+        float destinationReplanThreshold)
+    {
         MapManager mapManager = MapManager.Instance;
         if (mapManager == null)
         {
@@ -503,8 +525,13 @@ public class Mover : MonoBehaviour
         arrivalDistance = Mathf.Max(0f, arrivalDistance);
         Vector2Int destinationCell = WorldPositionToGridCell(targetPosition, mapManager.GridCellSize);
         bool prioritizeRoads = PrioritizeRoadPaths;
+        bool destinationMovedEnough = destinationReplanThreshold > 0f
+            && Vector2.Distance(targetPosition, requestedDestination)
+                >= destinationReplanThreshold;
         bool destinationChanged = !hasPathRequest
-            || destinationCell != requestedDestinationCell
+            || (destinationReplanThreshold > 0f
+                ? destinationMovedEnough
+                : destinationCell != requestedDestinationCell)
             || !Mathf.Approximately(requestedArrivalDistance, arrivalDistance)
             || requestedRoadPriority != prioritizeRoads
             || (pathCompleted

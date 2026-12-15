@@ -454,6 +454,7 @@ public class MapSettings
     public float roadEndpointKeyPointClearance = 9f;
     public int manaCostPerKeyPoint = 1;
     public float stuckMovementTimeoutSeconds = 2f;
+    public float movingDestinationReplanThresholdCells = 0.5f;
 }
 
 [Serializable]

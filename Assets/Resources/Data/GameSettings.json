@@ -45,7 +45,8 @@
         "maxRoadKeyPointDistance": 10,
         "roadEndpointKeyPointClearance": 9,
         "manaCostPerKeyPoint": 1,
-        "stuckMovementTimeoutSeconds": 2
+        "stuckMovementTimeoutSeconds": 2,
+        "movingDestinationReplanThresholdCells": 0.5
     },
     "playerSettings": {
         "initialVillagerCount": 8,

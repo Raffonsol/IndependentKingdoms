@@ -4675,13 +4675,6 @@ public class MapManager : MonoBehaviour
     private List<Vector3> CreateWorldPath(IReadOnlyList<Vector2Int> cellPath, Vector3 destination)
     {
         List<Vector3> waypoints = new List<Vector3>();
-        if (cellPath.Count > 1 && !IsCellBlocked(cellPath[0]))
-        {
-            Vector3 startCellCenter = GridCellToWorldPosition(cellPath[0], settings.gridCellSize);
-            startCellCenter.z = destination.z;
-            waypoints.Add(startCellCenter);
-        }
-
         for (int index = 1; index < cellPath.Count; index++)
         {
             Vector3 waypoint = GridCellToWorldPosition(cellPath[index], settings.gridCellSize);

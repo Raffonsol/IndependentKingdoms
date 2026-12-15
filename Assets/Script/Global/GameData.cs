@@ -3475,7 +3475,9 @@ public class GameData
                 || settings.mapSettings.roadTileSpacing <= 0f
                 || !IsFiniteNonNegative(settings.mapSettings.roadMovementBonusRange)
                 || settings.mapSettings.manaCostPerKeyPoint < 0
-                || !IsFinitePositive(settings.mapSettings.stuckMovementTimeoutSeconds))
+                || !IsFinitePositive(settings.mapSettings.stuckMovementTimeoutSeconds)
+                || !IsFinitePositive(
+                    settings.mapSettings.movingDestinationReplanThresholdCells))
             {
                 Debug.LogError(
                     "Settings at Resources/" + GameSettingsResourcePath
@@ -3483,7 +3485,8 @@ public class GameData
                     + "non-negative water animation speed and water layer opacity values from 0 to 1; valid water-generation "
                     + "settings, a roadMovementSpeedMultiplier of at least 1, a positive roadTileSpacing, "
                     + "a finite non-negative roadMovementBonusRange, a non-negative manaCostPerKeyPoint, "
-                    + "and a positive stuckMovementTimeoutSeconds.");
+                    + "a positive stuckMovementTimeoutSeconds, and a positive "
+                    + "movingDestinationReplanThresholdCells.");
                 return new GameSettingsCollection();
             }
 
