@@ -764,7 +764,7 @@ public class UIManager : MonoBehaviour
             if (monster == null
                 || !monster.isActiveAndEnabled
                 || !monsterManager.IsAttackSpawned(monster)
-                || !monster.IsIncomingToVillageCenter)
+                || !monster.IsIncomingToRoad)
             {
                 continue;
             }

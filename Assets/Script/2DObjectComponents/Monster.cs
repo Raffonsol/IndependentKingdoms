@@ -20,7 +20,7 @@ public class Monster : Combatant
         get { return isMarchingToVillageCenter; }
     }
 
-    public bool IsIncomingToVillageCenter
+    public bool IsIncomingToRoad
     {
         get
         {
@@ -182,6 +182,13 @@ public class Monster : Combatant
             return;
         }
 
+        if (isMarchingToVillageCenter
+            && IsWithinMarchArrivalDistance())
+        {
+            CompleteAttackMarch();
+            return;
+        }
+
         if (IsCombatEngaged)
         {
             wanderTimer = 0f;
@@ -192,15 +199,7 @@ public class Monster : Combatant
         if (isMarchingToVillageCenter)
         {
             SetMovementSpeed(RunningSpeed);
-            float arrivalDistance = MapManager.Instance != null
-                ? Mathf.Max(0.05f, MapManager.Instance.GridCellSize * 0.05f)
-                : 0.05f;
-            if (Vector2.Distance(transform.position, marchTargetPosition) <= arrivalDistance)
-            {
-                StopMoving();
-                return;
-            }
-
+            float arrivalDistance = GetMarchArrivalDistance();
             MoveTo(marchTargetPosition, arrivalDistance);
             return;
         }
@@ -221,6 +220,34 @@ public class Monster : Combatant
         {
             StopMoving();
             wanderTimer = UnityEngine.Random.Range(IdleDurationRange.x, IdleDurationRange.y);
+        }
+    }
+
+    private bool IsWithinMarchArrivalDistance()
+    {
+        return Vector2.Distance(transform.position, marchTargetPosition)
+            <= GetMarchArrivalDistance();
+    }
+
+    private float GetMarchArrivalDistance()
+    {
+        return MapManager.Instance != null
+            ? Mathf.Max(0.05f, MapManager.Instance.GridCellSize * 0.05f)
+            : 0.05f;
+    }
+
+    private void CompleteAttackMarch()
+    {
+        StopMoving();
+        isMarchingToVillageCenter = false;
+        marchTargetPosition = Vector3.zero;
+        wanderTimer = 0f;
+        isWandering = false;
+        SetMovementSpeed(DefaultMovementSpeed);
+        MonsterManager monsterManager = MonsterManager.Instance;
+        if (monsterManager != null)
+        {
+            monsterManager.NotifyAttackMonsterReachedRoad(this);
         }
     }
 

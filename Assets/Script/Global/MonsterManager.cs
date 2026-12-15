@@ -110,7 +110,7 @@ public class MonsterManager : MonoBehaviour
         elapsedGameTimeSeconds += deltaTime;
         MapManager mapManager = MapManager.Instance;
         if (mapManager == null
-            || !mapManager.TryGetFirstRoadStartPosition(out Vector3 villageCenter))
+            || !mapManager.TryGetFirstRoadStartPosition(out _))
         {
             foreach (AttackScheduleState schedule in attackSchedules)
             {
@@ -123,7 +123,7 @@ public class MonsterManager : MonoBehaviour
             return;
         }
 
-        UpdateAttackSchedules(villageCenter);
+        UpdateAttackSchedules(mapManager);
     }
 
     private void OnDestroy()
@@ -390,6 +390,14 @@ public class MonsterManager : MonoBehaviour
         return monster != null && attackSpawnedMonsters.Contains(monster);
     }
 
+    internal void NotifyAttackMonsterReachedRoad(Monster monster)
+    {
+        if (monster != null)
+        {
+            attackSpawnedMonsters.Remove(monster);
+        }
+    }
+
     public GameSaveMonsterAttackSchedule[] GetAttackSchedulesForSave()
     {
         GameSaveMonsterAttackSchedule[] savedSchedules =
@@ -488,7 +496,7 @@ public class MonsterManager : MonoBehaviour
         }
     }
 
-    private void UpdateAttackSchedules(Vector3 villageCenter)
+    private void UpdateAttackSchedules(MapManager mapManager)
     {
         foreach (AttackScheduleState schedule in attackSchedules)
         {
@@ -517,10 +525,24 @@ public class MonsterManager : MonoBehaviour
                 continue;
             }
 
+            if (!mapManager.TryGetRandomRoadStartPosition(out Vector3 targetRoadPosition))
+            {
+                Debug.LogError(
+                    "Could not select a road for the scheduled '" + schedule.definition.id
+                    + "' monster attack.",
+                    this);
+                schedule.nextAttackTime = elapsedGameTimeSeconds
+                    + UnityEngine.Random.Range(
+                        schedule.definition.minimumIntervalSeconds,
+                        schedule.definition.maximumIntervalSeconds);
+                schedule.nextCountdownIndex = 0;
+                continue;
+            }
+
             MessageSystem.SendSystemMessage(
                 "The " + schedule.definition.id + " attack has started.",
                 this);
-            SpawnAttack(schedule.definition, villageCenter);
+            SpawnAttack(schedule.definition, targetRoadPosition);
             schedule.nextAttackTime = elapsedGameTimeSeconds
                 + UnityEngine.Random.Range(
                     schedule.definition.minimumIntervalSeconds,
@@ -529,7 +551,7 @@ public class MonsterManager : MonoBehaviour
         }
     }
 
-    private void SpawnAttack(MonsterAttackDefinition attack, Vector3 villageCenter)
+    private void SpawnAttack(MonsterAttackDefinition attack, Vector3 targetRoadPosition)
     {
         bool failedToSpawnMonster = false;
         foreach (MonsterAttackMonsterAmountDefinition monsterAmount in attack.monsters)
@@ -540,7 +562,7 @@ public class MonsterManager : MonoBehaviour
             MonsterDefinition definition = FindDefinition(monsterAmount.monsterId);
             for (int index = 0; index < amount; index++)
             {
-                if (!TrySpawnAttackMonster(definition, villageCenter))
+                if (!TrySpawnAttackMonster(definition, targetRoadPosition))
                 {
                     failedToSpawnMonster = true;
                 }
@@ -551,19 +573,19 @@ public class MonsterManager : MonoBehaviour
         {
             string message = "Some monsters in the " + attack.id
                 + " attack could not be spawned because no unoccupied map-edge positions "
-                + "with a clear path to the village were available.";
+                + "with a clear path to the selected road were available.";
             Debug.LogWarning(message, this);
             MessageSystem.SendSystemMessage(message, this);
         }
     }
 
-    private bool TrySpawnAttackMonster(MonsterDefinition definition, Vector3 villageCenter)
+    private bool TrySpawnAttackMonster(MonsterDefinition definition, Vector3 targetRoadPosition)
     {
         MapManager mapManager = MapManager.Instance;
         if (definition == null
             || mapManager == null
             || !mapManager.TryGetRandomAttackSpawnPosition(
-                villageCenter,
+                targetRoadPosition,
                 spawnSettings.spawnPositionAttemptsPerInterval,
                 out Vector3 spawnPosition))
         {
@@ -574,7 +596,7 @@ public class MonsterManager : MonoBehaviour
         Monster monster = monsterObject.GetComponent<Monster>();
         if (monster == null
             || !monster.Configure(definition)
-            || !monster.SetMarchTarget(villageCenter))
+            || !monster.SetMarchTarget(targetRoadPosition))
         {
             Debug.LogError(
                 "Could not configure an attack monster using definition '"

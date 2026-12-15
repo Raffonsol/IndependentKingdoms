@@ -172,6 +172,29 @@ public class MapManager : MonoBehaviour
         return true;
     }
 
+    public bool TryGetRandomRoadStartPosition(out Vector3 position)
+    {
+        position = Vector3.zero;
+        List<RoadRecord> validRoads = new List<RoadRecord>();
+        foreach (RoadRecord road in roads)
+        {
+            if (road != null && road.keyPoints != null && road.keyPoints.Count > 0)
+            {
+                validRoads.Add(road);
+            }
+        }
+
+        if (validRoads.Count == 0)
+        {
+            return false;
+        }
+
+        RoadRecord selectedRoad =
+            validRoads[UnityEngine.Random.Range(0, validRoads.Count)];
+        position = selectedRoad.keyPoints[0];
+        return true;
+    }
+
     public ResourceObject[] GetRegisteredResourceObjects()
     {
         ResourceObject[] result = new ResourceObject[registeredResourceObjects.Count];
