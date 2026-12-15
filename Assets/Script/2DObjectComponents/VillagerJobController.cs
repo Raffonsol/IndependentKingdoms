@@ -224,6 +224,141 @@ public class VillagerJobController : MonoBehaviour
         }
     }
 
+    internal string GetCurrentActivityDescription()
+    {
+        if (jobDefinition == null)
+        {
+            return null;
+        }
+
+        string jobName = jobAssignment.ToString();
+        if (isApproachingRequiredItem)
+        {
+            return "Going to collect "
+                + GetRequiredItemName()
+                + " for "
+                + jobName
+                + " work";
+        }
+
+        if (isWaitingForRequiredItem)
+        {
+            return hasRequiredItemAvailable
+                ? "Waiting to collect " + GetRequiredItemName() + " for " + jobName
+                : "Waiting for " + GetRequiredItemName()
+                    + " to become available for " + jobName;
+        }
+
+        if (isWaitingForCombatTarget)
+        {
+            return "Waiting for a target to fight as " + jobName;
+        }
+
+        if (IsPreparingWorkplace)
+        {
+            return GetWorkplacePreparationDescription(jobName);
+        }
+
+        if (isForagingForJob)
+        {
+            if (foragingResource == null)
+            {
+                return "Looking for resources to gather as " + jobName;
+            }
+
+            string action = isWaitingToApproachResource
+                ? "Preparing to gather "
+                : "Gathering ";
+            return action + foragingResourceType + " for " + jobName + " job";
+        }
+
+        if (jobDefinition.workType == JobWorkType.Production)
+        {
+            return selectedProductionRecipe != null
+                ? "Producing " + selectedProductionRecipe.itemType + " as " + jobName
+                : "Waiting for materials or storage space to produce as " + jobName;
+        }
+
+        if (jobDefinition.workType == JobWorkType.Hauling)
+        {
+            return GetHaulingActivityDescription(jobName);
+        }
+
+        return null;
+    }
+
+    private string GetRequiredItemName()
+    {
+        return jobDefinition.requiredEquippedItemType.HasValue
+            ? jobDefinition.requiredEquippedItemType.Value.ToString()
+            : "the required tool";
+    }
+
+    private string GetWorkplacePreparationDescription(string jobName)
+    {
+        string workplaceName = workplaceHouse != null
+            && villager != null
+            && workplaceHouse == villager.HomeHouseObject
+                ? "home annex"
+                : isBuildingNewWorkplaceHouse
+                    ? "workplace house"
+                    : "workplace annex";
+
+        switch (workplaceStage)
+        {
+            case WorkplaceStage.GatheringMaterials:
+                return "Gathering materials for the " + workplaceName + " as " + jobName;
+            case WorkplaceStage.BuildingHouseStageOne:
+                return "Building " + workplaceName + " (stage 1) for " + jobName;
+            case WorkplaceStage.HouseConstructionBreak:
+                return "Taking a construction break while preparing the "
+                    + workplaceName
+                    + " for "
+                    + jobName;
+            case WorkplaceStage.BuildingHouseStageTwo:
+                return "Building " + workplaceName + " (stage 2) for " + jobName;
+            case WorkplaceStage.RenovatingAnnex:
+                return "Renovating the " + workplaceName + " for " + jobName;
+            default:
+                return "Looking for a place to build a "
+                    + workplaceName
+                    + " for "
+                    + jobName;
+        }
+    }
+
+    private string GetHaulingActivityDescription(string jobName)
+    {
+        if (haulerCarriedFoodAmount > 0)
+        {
+            return "Delivering Food x" + haulerCarriedFoodAmount
+                + " to a home";
+        }
+
+        if (haulerCarriedItemAmount > 0 && haulerCarriedItemType.HasValue)
+        {
+            return "Delivering "
+                + haulerCarriedItemType.Value
+                + " x"
+                + haulerCarriedItemAmount
+                + " to community storage";
+        }
+
+        if (activeHaulerTask == HaulerTaskType.Food && haulerFoodSource != null)
+        {
+            return "Picking up Food from storage to deliver to a home";
+        }
+
+        if (activeHaulerTask == HaulerTaskType.Items && haulerItemSource != null)
+        {
+            return "Picking up "
+                + haulerItemType
+                + " from a workplace for community storage";
+        }
+
+        return "Waiting for goods to haul as " + jobName;
+    }
+
     public void Initialize(
         Villager owner,
         VillagerSettings villagerSettings,

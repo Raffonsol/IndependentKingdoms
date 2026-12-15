@@ -133,9 +133,22 @@ public class VillagerNameGenerator : MonoBehaviour
                 return null;
             }
 
-            combinedName = combinedName.Replace(
-                replacement.searchText,
-                replacement.replacementText);
+            if (replacement.searchText.EndsWith(" ", System.StringComparison.Ordinal))
+            {
+                string wordEndingSearchText = replacement.searchText.Substring(
+                    0,
+                    replacement.searchText.Length - 1);
+                combinedName = Regex.Replace(
+                    combinedName,
+                    Regex.Escape(wordEndingSearchText) + @"\b",
+                    match => replacement.replacementText);
+            }
+            else
+            {
+                combinedName = combinedName.Replace(
+                    replacement.searchText,
+                    replacement.replacementText);
+            }
         }
 
         return combinedName; 

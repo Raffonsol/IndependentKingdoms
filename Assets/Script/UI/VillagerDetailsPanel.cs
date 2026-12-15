@@ -141,6 +141,7 @@ public class VillagerDetailsPanel : MonoBehaviour
         text.Append("Fatigue: ").Append(villager.Fatigue.ToString("0.#"))
             .Append(" / ").AppendLine(Villager.MaximumFatigue.ToString("0"));
         text.Append("Job: ").AppendLine(villager.JobAssignment.ToString());
+        text.Append("Current behavior: ").AppendLine(villager.CurrentBehaviorDescription);
         text.AppendLine("Combat");
         text.Append("Damage: ").AppendLine(villager.AttackDamage.ToString("0.#"));
         text.Append("Range: ").AppendLine(villager.AttackRange.ToString("0.##"));

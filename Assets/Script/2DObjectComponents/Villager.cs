@@ -38,10 +38,12 @@ public class Villager : Combatant
 
     [SerializeField] private VillagerBehaviorStage currentBehavior;
     [SerializeField, Min(0f)] private float behaviorTimer;
+    private string currentBehaviorDescription = "Unknown behavior";
     private bool isInPathFailureStuckBehavior;
     private float pathFailureStuckTimer;
     private VillagerBehaviorStage behaviorBeforePathFailureStuck;
     private float behaviorTimerBeforePathFailureStuck;
+    private string behaviorDescriptionBeforePathFailureStuck;
 
     public Person Person { get; private set; }
     public Transform HoverAnchor { get; private set; }
@@ -223,6 +225,11 @@ public class Villager : Combatant
         get { return currentBehavior; }
     }
 
+    internal string CurrentBehaviorDescription
+    {
+        get { return currentBehaviorDescription; }
+    }
+
     public float BehaviorTimer
     {
         get { return behaviorTimer; }
@@ -277,6 +284,7 @@ public class Villager : Combatant
     private float nextCommunityStorageAttemptTime;
     private float nextHousingSearchAttemptTime;
     private float behaviorTimerBeforeFoodSeeking;
+    private string behaviorDescriptionBeforeFoodSeeking;
     private float helpingConstructionHammerTimer;
     private int housingSearchAttempts;
     private int observedRoadRevision = -1;
@@ -353,6 +361,7 @@ public class Villager : Combatant
         }
 
         IsPlayerCarried = true;
+        SetCurrentBehaviorDescription("Being carried by the player");
         BeginPlayerCarryAnimation();
         enabled = false;
         return true;
@@ -390,6 +399,15 @@ public class Villager : Combatant
 
         IsPlayerCarried = false;
         enabled = true;
+        if (currentBehavior != null)
+        {
+            SetCurrentBehaviorDescription(GetBehaviorModeDescription(currentBehavior.mode));
+        }
+        else
+        {
+            SetCurrentBehaviorDescription(GetBehaviorModeDescription(VillagerBehaviorMode.Idle));
+        }
+
         return true;
     }
 
@@ -476,6 +494,7 @@ public class Villager : Combatant
 
             ClearNoWorkBehavior();
             EnterBehavior(VillagerBehaviorMode.Building, settings.idleBehaviorDuration);
+            SetCurrentBehaviorDescription("Going to help build a house");
         }
 
         if (helpingConstructionSite == null
@@ -490,12 +509,14 @@ public class Villager : Combatant
         if (Vector2.Distance(transform.position, helpingConstructionSite.WorkPosition) > 0.1f)
         {
             isAtConstructionSite = false;
+            SetCurrentBehaviorDescription("Going to help build a house");
             MoveTo(helpingConstructionSite.WorkPosition, 0.1f);
             return true;
         }
 
         StopMoving();
         isAtConstructionSite = true;
+        SetCurrentBehaviorDescription("Helping build a house");
         helpingConstructionHammerTimer -= Time.deltaTime;
         if (helpingConstructionHammerTimer <= 0f)
         {
@@ -618,6 +639,10 @@ public class Villager : Combatant
             GameSaveVillager savedState = pendingSavedState;
             pendingSavedState = null;
             ApplySavedState(savedState);
+        }
+        else
+        {
+            SetCurrentBehaviorDescription(GetHousingBehaviorDescription());
         }
 
         if (pendingJobWorkplaceHouse != null)
@@ -798,6 +823,13 @@ public class Villager : Combatant
             EnterBehavior(
                 VillagerBehaviorMode.WorkingOnHome,
                 Mathf.Max(0.1f, duration - constructionProgressSeconds));
+            SetCurrentBehaviorDescription(GetHousingBehaviorDescription());
+        }
+        else if (!isUnderConstruction)
+        {
+            SetCurrentBehaviorDescription(currentBehavior != null
+                ? GetBehaviorModeDescription(currentBehavior.mode)
+                : GetBehaviorModeDescription(VillagerBehaviorMode.Idle));
         }
 
         return true;
@@ -912,6 +944,17 @@ public class Villager : Combatant
             EnterBehavior(
                 VillagerBehaviorMode.WorkingOnHome,
                 Mathf.Max(0.1f, duration - constructionTimer));
+            SetCurrentBehaviorDescription(GetHousingBehaviorDescription());
+        }
+        else if (HousingState != VillagerHousingState.Housed)
+        {
+            SetCurrentBehaviorDescription(GetHousingBehaviorDescription());
+        }
+        else
+        {
+            SetCurrentBehaviorDescription(currentBehavior != null
+                ? GetBehaviorModeDescription(currentBehavior.mode)
+                : GetBehaviorModeDescription(VillagerBehaviorMode.Idle));
         }
 
         return true;
@@ -1399,6 +1442,11 @@ public class Villager : Combatant
     internal bool TryRunHousingOperation()
     {
         bool started = UpdateHousingOperation();
+        if (HousingState != VillagerHousingState.Housed)
+        {
+            SetCurrentBehaviorDescription(GetHousingBehaviorDescription());
+        }
+
         if (started)
         {
             ClearNoWorkBehavior();
@@ -1423,6 +1471,22 @@ public class Villager : Combatant
         }
 
         bool started = jobController != null && jobController.TryStartProductiveOperation();
+        if (!isRestingFromWork
+            && storageTripPurpose == StorageTripPurpose.None
+            && !isSeekingFood
+            && jobController != null)
+        {
+            string jobActivity = jobController.GetCurrentActivityDescription();
+            if (!string.IsNullOrWhiteSpace(jobActivity))
+            {
+                SetCurrentBehaviorDescription(jobActivity);
+            }
+            else if (started)
+            {
+                SetCurrentBehaviorDescription(GetBehaviorModeDescription(VillagerBehaviorMode.Work));
+            }
+        }
+
         if (started && (jobController == null || !jobController.IsWaitingForCombatTarget))
         {
             ClearNoWorkBehavior();
@@ -1473,6 +1537,7 @@ public class Villager : Combatant
         storageTripPurpose = StorageTripPurpose.Deposit;
         storageTripMadeProgress = false;
         EnterBehavior(VillagerBehaviorMode.LoadingToStorage, settings.idleBehaviorDuration);
+        SetCurrentBehaviorDescription(GetStorageTripDescription());
         return true;
     }
 
@@ -1492,14 +1557,19 @@ public class Villager : Combatant
         }
 
         ClearNoWorkBehavior();
+        string lootName = loot.Type == DroppedLootType.Resource
+            ? loot.ResourceType.ToString()
+            : loot.ItemType.ToString();
         if (Vector2.Distance(transform.position, loot.transform.position)
             > lootSettings.pickupDistance)
         {
+            SetCurrentBehaviorDescription("Going to pick up dropped " + lootName);
             MoveTo(loot.transform.position, lootSettings.pickupDistance);
             return true;
         }
 
         StopMoving();
+        SetCurrentBehaviorDescription("Picking up dropped " + lootName);
         return loot.TryCollect(this);
     }
 
@@ -1535,6 +1605,9 @@ public class Villager : Combatant
             {
                 isAtHomeWithoutWork = false;
                 isRestingAtHome = false;
+                SetCurrentBehaviorDescription(isRestingFromWork
+                    ? "Going home to recover from work fatigue"
+                    : "Going home to wait for work");
                 MoveTo(homePosition, 0.1f);
                 return;
             }
@@ -1552,9 +1625,20 @@ public class Villager : Combatant
                 isRestingAtHome = true;
             }
 
+            SetCurrentBehaviorDescription(isRestingAtHome
+                ? "Resting at home"
+                : JobAssignment != JobType.None && JobAssignment != JobType.Explorer
+                    ? "Waiting at home for work as " + JobAssignment
+                    : "Idle at home");
+
             if (currentBehavior == null || currentBehavior.mode != VillagerBehaviorMode.Idle)
             {
                 EnterBehavior(VillagerBehaviorMode.Idle, settings.idleBehaviorDuration);
+                SetCurrentBehaviorDescription(isRestingAtHome
+                    ? "Resting at home"
+                    : JobAssignment != JobType.None && JobAssignment != JobType.Explorer
+                        ? "Waiting at home for work as " + JobAssignment
+                        : "Idle at home");
             }
 
             return;
@@ -1564,9 +1648,15 @@ public class Villager : Combatant
         isAtHomeWithoutWork = false;
         isRestingAtHome = false;
         isIdlingWithoutHome = !HasHome;
+        SetCurrentBehaviorDescription(isIdlingWithoutHome
+            ? "Wandering while waiting for work"
+            : "Wandering");
         if (currentBehavior == null || currentBehavior.mode != VillagerBehaviorMode.Wander)
         {
             EnterBehavior(VillagerBehaviorMode.Wander, settings.idleBehaviorDuration);
+            SetCurrentBehaviorDescription(isIdlingWithoutHome
+                ? "Wandering while waiting for work"
+                : "Wandering");
         }
 
         SetMovementSpeed(DefaultMovementSpeed);
@@ -1731,8 +1821,7 @@ public class Villager : Combatant
 
         bool hasAxe = CanUseEquippedToolForResource(resourceType);
         if (gatheringResource == null
-            || !gatheringResource.CanGather(resourceType, hasAxe)
-            || gatheringResource.Type != resourceType)
+            || !gatheringResource.CanGather(resourceType, hasAxe))
         {
             ReleaseGatheringResource(mapManager);
             if (!TryGetClosestReachableGatheringResource(
@@ -1876,6 +1965,7 @@ public class Villager : Combatant
             if (!TryChooseExplorerTarget(mapManager, homePosition, radiusCells, radius))
             {
                 hasExplorerTarget = false;
+                SetCurrentBehaviorDescription("Looking for somewhere to explore");
                 StopMoving();
                 return true;
             }
@@ -2071,6 +2161,7 @@ public class Villager : Combatant
 
         if (IsCombatEngaged)
         {
+            SetCurrentBehaviorDescription("Fighting");
             if (jobController != null)
             {
                 jobController.PauseJobWork();
@@ -2126,7 +2217,11 @@ public class Villager : Combatant
         {
             if (Hunger > settings.emergencyFoodHungerThreshold)
             {
-                isEmergencyFoodSeeking = true;
+                if (!isEmergencyFoodSeeking)
+                {
+                    isEmergencyFoodSeeking = true;
+                    SetCurrentBehaviorDescription(GetFoodSeekingDescription());
+                }
             }
 
             if (ShouldFinishFoodSeeking())
@@ -2170,6 +2265,7 @@ public class Villager : Combatant
         StopConstructionAssistance();
         behaviorBeforePathFailureStuck = currentBehavior;
         behaviorTimerBeforePathFailureStuck = behaviorTimer;
+        behaviorDescriptionBeforePathFailureStuck = currentBehaviorDescription;
         isInPathFailureStuckBehavior = true;
         pathFailureStuckTimer = settings.pathFailureStuckDurationSeconds;
         EnterBehavior(
@@ -2189,8 +2285,14 @@ public class Villager : Combatant
                 isPrimary = true
             };
         behaviorTimer = behaviorTimerBeforePathFailureStuck;
+        SetCurrentBehaviorDescription(
+            behaviorBeforePathFailureStuck != null
+                && !string.IsNullOrWhiteSpace(behaviorDescriptionBeforePathFailureStuck)
+                ? behaviorDescriptionBeforePathFailureStuck
+                : GetBehaviorModeDescription(currentBehavior.mode));
         behaviorBeforePathFailureStuck = null;
         behaviorTimerBeforePathFailureStuck = 0f;
+        behaviorDescriptionBeforePathFailureStuck = null;
         if (brain != null)
         {
             brain.ResetAfterPathFailure();
@@ -2408,10 +2510,10 @@ public class Villager : Combatant
         if (isRestingAtHome)
         {
             float restFatigueThreshold = GetHomeRestFatigueThreshold();
-            RecoverHealth(settings.healthRecoveryPerSecond * deltaTime);
-            Fatigue = Mathf.Max(
-                restFatigueThreshold,
-                Fatigue - settings.fatigueRecoveryPerSecond * deltaTime);
+            RecoverWhileResting(
+                deltaTime,
+                settings.fatigueRecoveryPerSecond,
+                restFatigueThreshold);
             if (Fatigue <= restFatigueThreshold && Health >= MaximumHealth)
             {
                 isRestingAtHome = false;
@@ -2422,17 +2524,16 @@ public class Villager : Combatant
 
         if (isStayingHomeWithoutWork && isAtHomeWithoutWork)
         {
-            Fatigue = Mathf.Max(
-                0f,
-                Fatigue - settings.fatigueRecoveryPerSecond * deltaTime);
+            RecoverWhileResting(deltaTime, settings.fatigueRecoveryPerSecond, 0f);
             return;
         }
 
         if (isIdlingWithoutHome)
         {
-            Fatigue = Mathf.Max(
-                0f,
-                Fatigue - settings.homelessIdleFatigueRecoveryPerSecond * deltaTime);
+            RecoverWhileResting(
+                deltaTime,
+                settings.homelessIdleFatigueRecoveryPerSecond,
+                0f);
             if (isRestingFromWork && Fatigue <= GetHomeRestFatigueThreshold())
             {
                 isRestingFromWork = false;
@@ -2444,6 +2545,17 @@ public class Villager : Combatant
         Fatigue = Mathf.Min(
             MaximumFatigue,
             Fatigue + settings.fatigueIncreasePerSecond * deltaTime);
+    }
+
+    private void RecoverWhileResting(
+        float deltaTime,
+        float fatigueRecoveryPerSecond,
+        float minimumFatigue)
+    {
+        RecoverHealth(settings.healthRecoveryPerSecond * deltaTime);
+        Fatigue = Mathf.Max(
+            minimumFatigue,
+            Fatigue - fatigueRecoveryPerSecond * deltaTime);
     }
 
     private void ClearNoWorkBehavior()
@@ -2476,6 +2588,7 @@ public class Villager : Combatant
         // threshold and cannot work again until below the lower home-rest threshold.
         isRestingFromWork = true;
         isRestingAtHome = false;
+        SetCurrentBehaviorDescription("Resting to recover from work fatigue");
     }
 
     private float GetHomeRestFatigueThreshold()
@@ -2483,6 +2596,268 @@ public class Villager : Combatant
         return HasPersonality(VillagerPersonalityType.Lazy)
             ? settings.lazyHomeRestFatigueThreshold
             : settings.homeRestFatigueThreshold;
+    }
+
+    internal void SetCurrentBehaviorDescription(string description)
+    {
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            Debug.LogError("Cannot set a villager's current behavior to empty text.", this);
+            return;
+        }
+
+        if (currentBehaviorDescription != description)
+        {
+            currentBehaviorDescription = description;
+        }
+    }
+
+    private string GetStorageTripDescription()
+    {
+        switch (storageTripPurpose)
+        {
+            case StorageTripPurpose.Deposit:
+                return IsDroppingOffFullInventory()
+                    ? "Dropping off full inventory (keeping equipped items)"
+                    : "Dropping off "
+                        + GetCommunityStorageDepositContents()
+                        + " at community storage";
+            case StorageTripPurpose.Food:
+                return (isEmergencyFoodSeeking ? "Urgently picking up " : "Picking up ")
+                    + FormatStorageAmount("Food", storageTripRequestedAmount)
+                    + " from community storage to satisfy hunger";
+            case StorageTripPurpose.HouseMaterials:
+                return "Picking up "
+                    + FormatStorageAmount(
+                        storageTripResourceType.ToString(),
+                        storageTripRequestedAmount)
+                    + " from community storage for house construction";
+            case StorageTripPurpose.WorkplaceMaterials:
+                return "Picking up "
+                    + FormatStorageAmount(
+                        storageTripResourceType.ToString(),
+                        storageTripRequestedAmount)
+                    + " from community storage for workplace construction";
+            case StorageTripPurpose.JobInputs:
+                return "Picking up "
+                    + FormatStorageAmount(
+                        storageTripResourceType.ToString(),
+                        storageTripRequestedAmount)
+                    + " from community storage for "
+                    + JobAssignment
+                    + " work";
+            case StorageTripPurpose.JobItem:
+                return "Picking up "
+                    + FormatStorageAmount(
+                        storageTripItemType.ToString(),
+                        storageTripRequestedAmount)
+                    + " from community storage for "
+                    + JobAssignment
+                    + " work";
+            default:
+                return "Going to storage";
+        }
+    }
+
+    private bool IsDroppingOffFullInventory()
+    {
+        bool hasDepositContents = false;
+        foreach (VillagerResourceEntry entry in resourceInventory)
+        {
+            if (entry == null || entry.amount <= 0)
+            {
+                continue;
+            }
+
+            if (!GameData.Instance.IsCommunityStorageResource(entry.resourceType))
+            {
+                return false;
+            }
+
+            hasDepositContents = true;
+        }
+
+        foreach (VillagerInventoryEntry entry in inventory)
+        {
+            if (entry == null)
+            {
+                continue;
+            }
+
+            int equippedAmount = equippedItem == entry.itemType ? 1 : 0;
+            if (entry.amount > equippedAmount)
+            {
+                hasDepositContents = true;
+            }
+        }
+
+        return hasDepositContents;
+    }
+
+    private string GetCommunityStorageDepositContents()
+    {
+        List<string> contents = new List<string>();
+        foreach (VillagerResourceEntry entry in resourceInventory)
+        {
+            if (entry != null
+                && entry.amount > 0
+                && GameData.Instance.IsCommunityStorageResource(entry.resourceType))
+            {
+                contents.Add(FormatStorageAmount(entry.resourceType.ToString(), entry.amount));
+            }
+        }
+
+        foreach (VillagerInventoryEntry entry in inventory)
+        {
+            if (entry == null)
+            {
+                continue;
+            }
+
+            int equippedAmount = equippedItem == entry.itemType ? 1 : 0;
+            int amountToDeposit = Mathf.Max(0, entry.amount - equippedAmount);
+            if (amountToDeposit > 0)
+            {
+                contents.Add(FormatStorageAmount(entry.itemType.ToString(), amountToDeposit));
+            }
+        }
+
+        return contents.Count > 0 ? string.Join(", ", contents.ToArray()) : "supplies";
+    }
+
+    private static string FormatStorageAmount(string itemName, int amount)
+    {
+        return amount > 1 ? itemName + " x" + amount : itemName;
+    }
+
+    private string GetFoodSeekingDescription()
+    {
+        string hungerDescription = isEmergencyFoodSeeking ? "Very hungry: " : "Hungry: ";
+        switch (foodSeekingStage)
+        {
+            case FoodSeekingStage.CheckInventory:
+                return hungerDescription + "checking personal inventory for food";
+            case FoodSeekingStage.CheckHouse:
+                return hungerDescription + "looking for food at home";
+            case FoodSeekingStage.CheckCommunityStorage:
+                return hungerDescription + "looking for food in community storage";
+            case FoodSeekingStage.Foraging:
+                return hungerDescription + "foraging for dropped food";
+            default:
+                return hungerDescription + "looking for food";
+        }
+    }
+
+    private string GetHousingBehaviorDescription()
+    {
+        switch (HousingState)
+        {
+            case VillagerHousingState.FindingRoad:
+                if (isWaitingForRoadChange)
+                {
+                    return "Waiting for a road before looking for a house";
+                }
+
+                if (isWaitingToClaimPlot)
+                {
+                    return "Waiting before claiming a house plot";
+                }
+
+                if (isWaitingForRoadReaction)
+                {
+                    return "Pausing before searching for a road";
+                }
+
+                return "Looking for a road to build a house";
+            case VillagerHousingState.ClaimingHousePlot:
+                return "Waiting to claim a house plot";
+            case VillagerHousingState.GatheringHouseResources:
+                ResourceCost missingCost = FindMissingHouseCost();
+                if (missingCost == null)
+                {
+                    return "Preparing to deliver materials for a house";
+                }
+
+                if (gatheringResource == null)
+                {
+                    return "Looking for "
+                        + missingCost.resourceType
+                        + " to build a house";
+                }
+
+                string gatheringAction = isWaitingToApproachResource
+                    ? "Preparing to gather "
+                    : IsMoving
+                        ? "Moving to gather "
+                        : "Gathering ";
+                return gatheringAction + missingCost.resourceType + " for a house";
+            case VillagerHousingState.DeliveringHouseResources:
+                return "Delivering materials to build a house";
+            case VillagerHousingState.BuildingHouseStageOne:
+                return "Building a house (stage 1)";
+            case VillagerHousingState.HouseConstructionBreak:
+                return "Taking a break between house-building stages";
+            case VillagerHousingState.BuildingHouseStageTwo:
+                return "Building a house (stage 2)";
+            case VillagerHousingState.Housed:
+                return null;
+            default:
+                return "Unknown housing activity";
+        }
+    }
+
+    private string GetBehaviorModeDescription(VillagerBehaviorMode mode)
+    {
+        switch (mode)
+        {
+            case VillagerBehaviorMode.Idle:
+                return JobAssignment != JobType.None && JobAssignment != JobType.Explorer
+                    ? "Waiting for work as " + JobAssignment
+                    : "Idle";
+            case VillagerBehaviorMode.Wander:
+                if (JobAssignment == JobType.Explorer)
+                {
+                    return hasExplorerTarget
+                        ? "Exploring the area"
+                        : "Looking for somewhere to explore";
+                }
+
+                return JobAssignment != JobType.None
+                    ? "Waiting for work as " + JobAssignment
+                    : "Wandering";
+            case VillagerBehaviorMode.Work:
+                return JobAssignment != JobType.None
+                    ? "Working as " + JobAssignment
+                    : "Working";
+            case VillagerBehaviorMode.Eat:
+                return "Eating";
+            case VillagerBehaviorMode.Sleeps:
+                return "Sleeping";
+            case VillagerBehaviorMode.EndingTask:
+                return "Finishing the current task";
+            case VillagerBehaviorMode.Alert:
+                return "On alert";
+            case VillagerBehaviorMode.Fighting:
+                return "Fighting";
+            case VillagerBehaviorMode.Fleeing:
+                return "Fleeing from combat";
+            case VillagerBehaviorMode.Dying:
+                return "Dying";
+            case VillagerBehaviorMode.Building:
+                return "Building";
+            case VillagerBehaviorMode.LookingForFood:
+                return "Looking for food";
+            case VillagerBehaviorMode.Foraging:
+                return "Foraging for food";
+            case VillagerBehaviorMode.LoadingToStorage:
+                return "Going to storage";
+            case VillagerBehaviorMode.WorkingOnHome:
+                return "Working on a home";
+            case VillagerBehaviorMode.Stuck:
+                return "Waiting because movement is blocked";
+            default:
+                return "Unknown behavior";
+        }
     }
 
     private void RefreshHousingRoadRevision()
@@ -2640,6 +3015,7 @@ public class Villager : Combatant
         if (isSeekingFood)
         {
             isEmergencyFoodSeeking = isEmergencyFoodSeeking || emergency;
+            SetCurrentBehaviorDescription(GetFoodSeekingDescription());
             return;
         }
 
@@ -2651,6 +3027,7 @@ public class Villager : Combatant
         foodSeekingStage = FoodSeekingStage.CheckInventory;
         behaviorBeforeFoodSeeking = currentBehavior;
         behaviorTimerBeforeFoodSeeking = behaviorTimer;
+        behaviorDescriptionBeforeFoodSeeking = currentBehaviorDescription;
         jobController.BeginEmergencyFoodSearch();
         MapManager mapManager = MapManager.Instance;
         if (gatheringResource != null)
@@ -2682,6 +3059,7 @@ public class Villager : Combatant
                 }
 
                 foodSeekingStage = FoodSeekingStage.CheckHouse;
+                SetCurrentBehaviorDescription(GetFoodSeekingDescription());
                 break;
             case FoodSeekingStage.CheckHouse:
                 if (TryConsumeHouseStoredFood())
@@ -2703,6 +3081,7 @@ public class Villager : Combatant
                 }
 
                 foodSeekingStage = FoodSeekingStage.CheckCommunityStorage;
+                SetCurrentBehaviorDescription(GetFoodSeekingDescription());
                 break;
             case FoodSeekingStage.CheckCommunityStorage:
                 if (TryConsumeFoodFromCommunityStorage())
@@ -2777,6 +3156,7 @@ public class Villager : Combatant
         }
 
         foodSeekingStage = FoodSeekingStage.CheckInventory;
+        SetCurrentBehaviorDescription(GetFoodSeekingDescription());
         return true;
     }
 
@@ -2833,6 +3213,7 @@ public class Villager : Combatant
         storageTripRequestedAmount = requestedAmount;
         storageTripMadeProgress = false;
         EnterBehavior(VillagerBehaviorMode.LoadingToStorage, settings.idleBehaviorDuration);
+        SetCurrentBehaviorDescription(GetStorageTripDescription());
         return true;
     }
 
@@ -2854,6 +3235,7 @@ public class Villager : Combatant
         storageTripRequestedAmount = 1;
         storageTripMadeProgress = false;
         EnterBehavior(VillagerBehaviorMode.LoadingToStorage, settings.idleBehaviorDuration);
+        SetCurrentBehaviorDescription(GetStorageTripDescription());
         return true;
     }
 
@@ -2988,6 +3370,10 @@ public class Villager : Combatant
             if (!TrySelectStorageTripTarget(mapManager))
             {
                 FinishCommunityStorageTrip(false);
+            }
+            else
+            {
+                SetCurrentBehaviorDescription(GetStorageTripDescription());
             }
 
             return;
@@ -3215,6 +3601,7 @@ public class Villager : Combatant
     private void SetFoodSeekingBehavior(VillagerBehaviorMode mode)
     {
         EnterBehavior(mode, settings.idleBehaviorDuration);
+        SetCurrentBehaviorDescription(GetFoodSeekingDescription());
     }
 
     private void FinishFoodSeeking()
@@ -3224,8 +3611,24 @@ public class Villager : Combatant
         isEmergencyFoodSeeking = false;
         StopMoving();
         currentBehavior = behaviorBeforeFoodSeeking;
+        if (currentBehavior == null)
+        {
+            currentBehavior = new VillagerBehaviorStage
+            {
+                mode = VillagerBehaviorMode.Idle,
+                duration = settings.idleBehaviorDuration,
+                isPrimary = true
+            };
+        }
+
         behaviorTimer = behaviorTimerBeforeFoodSeeking;
+        SetCurrentBehaviorDescription(
+            behaviorBeforeFoodSeeking != null
+                && !string.IsNullOrWhiteSpace(behaviorDescriptionBeforeFoodSeeking)
+                ? behaviorDescriptionBeforeFoodSeeking
+                : GetBehaviorModeDescription(currentBehavior.mode));
         behaviorBeforeFoodSeeking = null;
+        behaviorDescriptionBeforeFoodSeeking = null;
     }
 
     private bool HasPreferredDroppedLootNearby()
@@ -3432,8 +3835,7 @@ public class Villager : Combatant
 
         bool hasAxe = CanUseEquippedToolForResource(missingCost.resourceType);
         if (gatheringResource == null
-            || !gatheringResource.CanGather(missingCost.resourceType, hasAxe)
-            || gatheringResource.Type != missingCost.resourceType)
+            || !gatheringResource.CanGather(missingCost.resourceType, hasAxe))
         {
             ReleaseGatheringResource(mapManager);
             if (!TryGetClosestReachableGatheringResource(
@@ -3494,7 +3896,13 @@ public class Villager : Combatant
             resourceSettings.shakeMagnitude,
             resourceSettings.shakeFrequency);
 
-        if (mapManager.TryGatherResource(this, gatheringResource, 1, hasAxe, out int gatheredAmount))
+        if (mapManager.TryGatherResource(
+                this,
+                gatheringResource,
+                missingCost.resourceType,
+                1,
+                hasAxe,
+                out int gatheredAmount))
         {
             if (!AddResourceInventory(missingCost.resourceType, gatheredAmount))
             {
@@ -4003,6 +4411,7 @@ public class Villager : Combatant
             mode = VillagerBehaviorMode.Dying,
             isPrimary = true
         };
+        SetCurrentBehaviorDescription(GetBehaviorModeDescription(VillagerBehaviorMode.Dying));
         StopMoving();
 
         Player player = Player.Instance;
@@ -4053,6 +4462,7 @@ public class Villager : Combatant
             duration = Mathf.Max(0.1f, duration),
             isPrimary = true
         };
+        SetCurrentBehaviorDescription(GetBehaviorModeDescription(mode));
         behaviorTimer = 0f;
         isInMovementPhase = false;
         movementPhaseTimer = 0f;

@@ -561,7 +561,8 @@
         { "searchText": "tl", "replacementText": "tyl" },
         { "searchText": "shs", "replacementText": "sheo" },
         { "searchText": "Igl", "replacementText": "Grola" },
-        { "searchText": "Aie", "replacementText": "Peter" },
+        { "searchText": "Aie ", "replacementText": "Peter" },
+        { "searchText": "nl ", "replacementText": "nten" },
         { "searchText": "lnc", "replacementText": "len" },
         { "searchText": "iai", "replacementText": "i" }
     ]
