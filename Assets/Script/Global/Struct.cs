@@ -436,6 +436,15 @@ public class UISettings
 }
 
 [Serializable]
+public class CalendarSettings
+{
+    public float dayDurationSeconds = 120f;
+    public float nightDurationSeconds = 60f;
+    public int daysPerSeason = 3;
+    public float nightOverlayOpacity = 0.35f;
+}
+
+[Serializable]
 public class MapSettings
 {
     public Vector2 mapSize = new Vector2(1000f, 1000f);
@@ -573,6 +582,7 @@ public class ResourceCostJson
 public class GameSettingsJsonCollection
 {
     public UISettings uiSettings;
+    public CalendarSettings calendarSettings;
     public MapSettings mapSettings;
     public PlayerSettingsJson playerSettings;
     public HouseSettingsJson houseSettings;
@@ -786,6 +796,7 @@ public class StoneCraftingByproductSettings
 public class GameSettingsCollection
 {
     public UISettings uiSettings = new UISettings();
+    public CalendarSettings calendarSettings = new CalendarSettings();
     public MapSettings mapSettings = new MapSettings();
     public PlayerSettings playerSettings = new PlayerSettings();
     public HouseSettings houseSettings = new HouseSettings();

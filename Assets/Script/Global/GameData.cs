@@ -47,6 +47,7 @@ public class GameData
     public Body[] bodies;
     public CharacterSettings characterSettings;
     public UISettings uiSettings;
+    public CalendarSettings calendarSettings;
     public MapSettings mapSettings;
     public PlayerSettings playerSettings;
     public HouseSettings houseSettings;
@@ -460,6 +461,7 @@ public class GameData
             bodies = LoadBodies(),
             characterSettings = LoadCharacterSettings(),
             uiSettings = gameSettings.uiSettings,
+            calendarSettings = gameSettings.calendarSettings,
             mapSettings = gameSettings.mapSettings,
             playerSettings = gameSettings.playerSettings,
             houseSettings = gameSettings.houseSettings,
@@ -3195,6 +3197,7 @@ public class GameData
                 JsonUtility.FromJson<GameSettingsJsonCollection>(settingsJson.text);
             if (jsonSettings == null
                 || jsonSettings.uiSettings == null
+                || jsonSettings.calendarSettings == null
                 || jsonSettings.mapSettings == null
                 || jsonSettings.mapSettings.waterGenerationSettings == null
                 || jsonSettings.mapSettings.waterVisualSettings == null
@@ -3211,11 +3214,24 @@ public class GameData
             {
                 Debug.LogError(
                     "Settings at Resources/" + GameSettingsResourcePath
-                    + ".json must include uiSettings, mapSettings with waterGenerationSettings "
+                    + ".json must include uiSettings, calendarSettings, mapSettings with waterGenerationSettings "
                     + "and waterVisualSettings, playerSettings, houseSettings, "
                     + "communityStorageSettings, droppedLootSettings, villagerSettings, "
                     + "resourceSettings, combatSettings, smiteSettings, haulerSettings, and "
                     + "stoneCraftingByproductSettings.");
+                return new GameSettingsCollection();
+            }
+
+            if (!IsFinitePositive(jsonSettings.calendarSettings.dayDurationSeconds)
+                || !IsFinitePositive(jsonSettings.calendarSettings.nightDurationSeconds)
+                || float.IsNaN(jsonSettings.calendarSettings.nightOverlayOpacity)
+                || float.IsInfinity(jsonSettings.calendarSettings.nightOverlayOpacity)
+                || jsonSettings.calendarSettings.nightOverlayOpacity < 0f
+                || jsonSettings.calendarSettings.nightOverlayOpacity > 1f
+                || jsonSettings.calendarSettings.daysPerSeason <= 0)
+            {
+                Debug.LogError(
+                    "Calendar settings must have positive day and night durations, an overlay opacity from 0 to 1, and at least one day per season.");
                 return new GameSettingsCollection();
             }
 
@@ -3359,6 +3375,7 @@ public class GameData
             GameSettingsCollection settings = new GameSettingsCollection
             {
                 uiSettings = jsonSettings.uiSettings,
+                calendarSettings = jsonSettings.calendarSettings,
                 mapSettings = jsonSettings.mapSettings,
                 playerSettings = new PlayerSettings
                 {

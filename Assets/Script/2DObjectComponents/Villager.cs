@@ -2618,7 +2618,7 @@ public class Villager : Combatant
         {
             case StorageTripPurpose.Deposit:
                 return IsDroppingOffFullInventory()
-                    ? "Dropping off full inventory (keeping equipped items)"
+                    ? "Dropping off full inventory"
                     : "Dropping off "
                         + GetCommunityStorageDepositContents()
                         + " at community storage";

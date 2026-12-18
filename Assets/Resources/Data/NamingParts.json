@@ -122,7 +122,10 @@
         {"type": "LastPart","value": "beth",
             "worksForMen": false,"worksForWomen": true
         },
-        {"type": "FullName","value": "Alexandre",
+        {"type": "FullName","value": "andre",
+            "worksForMen": true,"worksForWomen": false
+        },
+        {"type": "FullName","value": "ander",
             "worksForMen": true,"worksForWomen": false
         },
         {"type": "FirstPart","value": "Bob",
@@ -152,7 +155,16 @@
         {"type": "FullName","value": "Omadi",
             "worksForMen": true,"worksForWomen": false
         },
-        {"type": "FullName","value": "Kalam",
+        {"type": "FirstPart","value": "Kal",
+            "worksForMen": true,"worksForWomen": false
+        },
+        {"type": "LastPart","value": "am",
+            "worksForMen": true,"worksForWomen": false
+        },
+         {"type": "FirstPart","value": "Ila",
+            "worksForMen": true,"worksForWomen": false
+        },
+        {"type": "LastPart","value": "in",
             "worksForMen": true,"worksForWomen": false
         },
         {"type": "FullName","value": "Gloria",
@@ -186,6 +198,9 @@
             "worksForMen": true,"worksForWomen": false
         },
         {"type": "FirstPart","value": "Bel",
+            "worksForMen": true,"worksForWomen": true
+        },
+        {"type": "FirstPart","value": "Lua",
             "worksForMen": true,"worksForWomen": true
         },
         {"type": "FirstPart","value": "Eliza",
@@ -302,6 +317,12 @@
         {"type": "LastPart","value": "dorel",
             "worksForMen": true,"worksForWomen": false
         },
+        {"type": "LastPart","value": "dorei",
+            "worksForMen": true,"worksForWomen": false
+        },
+        {"type": "LastPart","value": "derea",
+            "worksForMen": false,"worksForWomen": true
+        },
         {"type": "LastPart","value": "ella",
             "worksForMen": false,"worksForWomen": true
         },
@@ -340,6 +361,9 @@
         },
         {"type": "LastPart","value": "an",
             "worksForMen": true,"worksForWomen": false
+        },
+        {"type": "FirstPart","value": "An",
+            "worksForMen": false,"worksForWomen": true
         },
         {"type": "FirstPart","value": "Cint",
             "worksForMen": false,"worksForWomen": true
@@ -383,6 +407,9 @@
         {"type": "LastPart","value": "or",
             "worksForMen": true,"worksForWomen": false
         },
+        {"type": "LastPart","value": "ty",
+            "worksForMen": false,"worksForWomen": true
+        },
         {"type": "FirstPart","value": "Mir",
             "worksForMen": false,"worksForWomen": true
         },
@@ -413,7 +440,10 @@
         {"type": "LastPart","value": "a",
             "worksForMen": false,"worksForWomen": true
         },
-        {"type": "LastPart","value": "mi",
+        {"type": "LastPart","value": "min",
+            "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "FullName","value": "Min",
             "worksForMen": false,"worksForWomen": true
         },
         {"type": "LastPart","value": "ma",
@@ -482,6 +512,12 @@
         {"type": "LastPart","value": "der",
             "worksForMen": true,"worksForWomen": false
         },
+        {"type": "LastPart","value": "dar",
+            "worksForMen": true,"worksForWomen": false
+        },
+        {"type": "LastPart","value": "ner",
+            "worksForMen": true,"worksForWomen": false
+        },
         {"type": "LastPart","value": "dei",
             "worksForMen": false,"worksForWomen": true
         },
@@ -500,7 +536,7 @@
         {"type": "LastPart","value": "son",
             "worksForMen": true,"worksForWomen": false
         },
-        {"type": "FullName","value": "Boombill",
+        {"type": "FirstPart","value": "Boom",
             "worksForMen": true,"worksForWomen": false
         },
         {"type": "FirstPart","value": "E",
@@ -512,22 +548,64 @@
         {"type": "FullName","value": "Methile",
             "worksForMen": true,"worksForWomen": false
         },
+         {"type": "FirstPart","value": "Jas",
+            "worksForMen": false,"worksForWomen": true
+        },
         {"type": "FirstPart","value": "Ami",
             "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "FirstPart","value": "Ama",
+            "worksForMen": true,"worksForWomen": true
+        },
+        {"type": "LastPart","value": "ranth",
+            "worksForMen": true,"worksForWomen": false
         },
         {"type": "LastPart","value": "ia",
             "worksForMen": true,"worksForWomen": false
         },
+        {"type": "LastPart","value": "cia",
+            "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "LastPart","value": "ria",
+            "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "LastPart","value": "ce",
+            "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "LastPart","value": "ne",
+            "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "LastPart","value": "na",
+            "worksForMen": false,"worksForWomen": true
+        },
         {"type": "FirstPart","value": "Ric",
+            "worksForMen": true,"worksForWomen": false
+        },
+         {"type": "FirstPart","value": "Mae",
+            "worksForMen": true,"worksForWomen": true
+        },
+         {"type": "LastPart","value": "ric",
             "worksForMen": true,"worksForWomen": false
         },
         {"type": "FirstPart","value": "Mar",
             "worksForMen": false,"worksForWomen": true
         },
+        {"type": "FirstPart","value": "Ali",
+            "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "FirstPart","value": "Ale",
+            "worksForMen": true,"worksForWomen": true
+        },
+        {"type": "FirstPart","value": "J",
+            "worksForMen": true,"worksForWomen": false
+        },
         {"type": "LastPart","value": "nafein",
             "worksForMen": true,"worksForWomen": false
         },
         {"type": "LastPart","value": "narai",
+            "worksForMen": true,"worksForWomen": false
+        },
+         {"type": "LastPart","value": "ack",
             "worksForMen": true,"worksForWomen": false
         },
         {"type": "FirstPart","value": "Cinder",
@@ -550,20 +628,61 @@
     ],
     "nameReplacements": [
         { "searchText": "cn", "replacementText": "cken" },
+        { "searchText": "cc", "replacementText": "qu" },
+        { "searchText": "uu", "replacementText": "ue" },
+        { "searchText": "aa", "replacementText": "a" },
+        { "searchText": "cp", "replacementText": "pok" },
         { "searchText": "zn", "replacementText": "zzen" },
+        { "searchText": "zt", "replacementText": "" },
         { "searchText": "gf", "replacementText": "giff" },
         { "searchText": "shd", "replacementText": "sh" },
+        { "searchText": "snc", "replacementText": "ur" },
+        { "searchText": "ctr", "replacementText": "cr" },
+        { "searchText": "thd", "replacementText": "ff" },
+        { "searchText": "thg", "replacementText": "" },
+        { "searchText": "thn", "replacementText": "then" },
+        { "searchText": "thb", "replacementText": "bs" },
         { "searchText": "ngn", "replacementText": "ngwon" },
-        { "searchText": "Md", "replacementText": "Mwin" },
-        { "searchText": "Mn", "replacementText": "Mien" },
-        { "searchText": "Ee", "replacementText": "Enne" },
-        { "searchText": "Annaenne", "replacementText": "Anne" },
-        { "searchText": "tl", "replacementText": "tyl" },
-        { "searchText": "shs", "replacementText": "sheo" },
-        { "searchText": "Igl", "replacementText": "Grola" },
-        { "searchText": "Aie ", "replacementText": "Peter" },
-        { "searchText": "nl ", "replacementText": "nten" },
+        { "searchText": "rnd", "replacementText": "rand" },
+        { "searchText": "aea", "replacementText": "a" },
         { "searchText": "lnc", "replacementText": "len" },
-        { "searchText": "iai", "replacementText": "i" }
+        { "searchText": "iai", "replacementText": "i" },
+        { "searchText": "ilil", "replacementText": "e" },
+        { "searchText": "riar", "replacementText": "x" },
+        { "searchText": "Md", "replacementText": "Mwin" },
+        { "searchText": "Mg", "replacementText": "Mag" },
+        { "searchText": "Mn", "replacementText": "Mien" },
+        { "searchText": "Jd", "replacementText": "Jod" },
+        { "searchText": "Jf", "replacementText": "Jayf" },
+        { "searchText": "Jn", "replacementText": "Jin" },
+        { "searchText": "Jp", "replacementText": "Jep" },
+        { "searchText": "Ee", "replacementText": "Enne" },
+        { "searchText": "shs", "replacementText": "sheo" },
+        { "searchText": "Fart", "replacementText": "Var" },
+        { "searchText": "Lesdom", "replacementText": "Ryn" },
+        { "searchText": "Condom", "replacementText": "Ben" },
+        { "searchText": "Annal", "replacementText": "Violet" },
+        { "searchText": "Anal", "replacementText": "Ruby" },
+        { "searchText": "Igl", "replacementText": "Grola" },
+        { "searchText": "Ennenne", "replacementText": "Windy" },
+        { "searchText": "Ricric", "replacementText": "Drake" },
+        { "searchText": "Aleand", "replacementText": "Alexand" },
+        { "searchText": "Annaenne", "replacementText": "Anne" },
+        { "searchText": "Annane", "replacementText": "Anne" },
+        { "searchText": "Morrenanna", "replacementText": "Morgana" },
+        { "searchText": "Guilbill", "replacementText": "Gill" },
+        { "searchText": "Marshmark", "replacementText": "Isaac" },
+        { "searchText": "Angcel", "replacementText": "Angel" },
+        { "searchText": "Aie ", "replacementText": "Peter" },
+        { "searchText": "Mam ", "replacementText": "Gideon" },
+        { "searchText": "tl ", "replacementText": "tyl" },
+        { "searchText": "nl ", "replacementText": "nten" },
+        { "searchText": "sl ", "replacementText": "sully" },
+        { "searchText": "cl ", "replacementText": "cully" },
+        { "searchText": "gl ", "replacementText": "gelx" },
+        { "searchText": "rl ", "replacementText": "roll" },
+        { "searchText": "sn ", "replacementText": "sinic" },
+        { "searchText": "tn", "replacementText": "te" },
+        { "searchText": "fn ", "replacementText": "fonal" }
     ]
 }

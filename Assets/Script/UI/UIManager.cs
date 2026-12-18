@@ -56,6 +56,8 @@ public class UIManager : MonoBehaviour
     private UISettings settings;
     private UnityEngine.Camera villagerTrackingCamera;
     private Canvas uiCanvas;
+    private TextMeshProUGUI calendarText;
+    private Image nightOverlay;
     private SkillHoverTooltip activeSkillHoverTooltip;
     private UIButton hoveredSkillButton;
     private readonly Dictionary<string, SkillActionHandler> skillActionHandlersById =
@@ -440,6 +442,8 @@ public class UIManager : MonoBehaviour
     {
         CreateSkillButtons();
         CreateInitialResourceDisplays();
+        CreateCalendarDisplay();
+        CreateNightOverlay();
         HideUnusedVillagerIndicators(0);
     }
 
@@ -633,9 +637,38 @@ public class UIManager : MonoBehaviour
     private void LateUpdate()
     {
         UpdateDamagePopups();
+        UpdateCalendarDisplay();
         visibleIndicatorScreenPositions.Clear();
         UpdateVillagerOffscreenIndicators();
         UpdateIncomingMonsterIndicators();
+    }
+
+    private void UpdateCalendarDisplay()
+    {
+        GameCalendar calendar = GameCalendar.Instance;
+        if (calendar == null)
+        {
+            if (nightOverlay != null)
+            {
+                nightOverlay.enabled = false;
+            }
+
+            return;
+        }
+
+        if (calendarText != null)
+        {
+            string displayText = calendar.GetDisplayText();
+            if (calendarText.text != displayText)
+            {
+                calendarText.text = displayText;
+            }
+        }
+
+        if (nightOverlay != null)
+        {
+            nightOverlay.enabled = calendar.IsNight;
+        }
     }
 
     private void UpdateVillagerOffscreenIndicators()
@@ -1430,6 +1463,75 @@ public class UIManager : MonoBehaviour
 
         CreateStorageDisplay(container);
         CreatePopulationDisplay(container);
+    }
+
+    private void CreateCalendarDisplay()
+    {
+        if (topPanel == null)
+        {
+            Debug.LogError("A top panel must be assigned to display the calendar.", this);
+            return;
+        }
+
+        GameCalendar calendar = GameCalendar.Instance;
+        if (calendar == null)
+        {
+            Debug.LogError("A GameCalendar must be active to display the calendar.", this);
+            return;
+        }
+
+        GameObject textObject = new GameObject(
+            "CalendarDisplay",
+            typeof(RectTransform),
+            typeof(TextMeshProUGUI));
+        RectTransform textTransform = textObject.GetComponent<RectTransform>();
+        textTransform.SetParent(topPanel.transform, false);
+        textTransform.anchorMin = new Vector2(1f, 1f);
+        textTransform.anchorMax = new Vector2(1f, 1f);
+        textTransform.pivot = new Vector2(1f, 0.5f);
+        textTransform.anchoredPosition = new Vector2(-164f, -42f);
+        textTransform.sizeDelta = new Vector2(240f, 40f);
+
+        calendarText = textObject.GetComponent<TextMeshProUGUI>();
+        calendarText.font = TMP_Settings.defaultFontAsset;
+        calendarText.fontSize = 16f;
+        calendarText.alignment = TextAlignmentOptions.MidlineRight;
+        calendarText.color = Color.white;
+        calendarText.raycastTarget = false;
+        calendarText.text = calendar.GetDisplayText();
+    }
+
+    private void CreateNightOverlay()
+    {
+        if (!TryGetUICanvas())
+        {
+            return;
+        }
+
+        GameCalendar calendar = GameCalendar.Instance;
+        if (calendar == null)
+        {
+            Debug.LogError("A GameCalendar must be active to create the night overlay.", this);
+            return;
+        }
+
+        GameObject overlayObject = new GameObject(
+            "NightOverlay",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image));
+        RectTransform overlayTransform = overlayObject.GetComponent<RectTransform>();
+        overlayTransform.SetParent(uiCanvas.transform, false);
+        overlayTransform.SetAsFirstSibling();
+        overlayTransform.anchorMin = Vector2.zero;
+        overlayTransform.anchorMax = Vector2.one;
+        overlayTransform.offsetMin = Vector2.zero;
+        overlayTransform.offsetMax = Vector2.zero;
+
+        nightOverlay = overlayObject.GetComponent<Image>();
+        nightOverlay.color = new Color(0f, 0f, 0f, calendar.NightOverlayOpacity);
+        nightOverlay.raycastTarget = false;
+        nightOverlay.enabled = calendar.IsNight;
     }
 
     private void CreateStorageDisplay(Transform parent)

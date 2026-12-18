@@ -13,6 +13,7 @@ public class GameSaveSnapshot
     public int version;
     public string savedAtUtc;
     public float elapsedGameTimeSeconds;
+    public float calendarElapsedSeconds;
     public bool hasSavedSummonVillagerManaCost;
     public int summonVillagerManaCost;
     public GameSaveResourceAmount[] playerResources;
@@ -231,7 +232,7 @@ public class GameSaveCell
 
 public static class GameSaveManager
 {
-    private const int CurrentSaveVersion = 11;
+    private const int CurrentSaveVersion = 12;
     private const string SaveDirectoryName = "Saves";
     public const string DefaultSlotName = "default";
 
@@ -280,10 +281,12 @@ public static class GameSaveManager
         MapManager mapManager = MapManager.Instance;
         MonsterManager monsterManager = MonsterManager.Instance;
         MessageSystem messageSystem = MessageSystem.Instance;
-        if (player == null || mapManager == null || monsterManager == null || messageSystem == null)
+        GameCalendar calendar = GameCalendar.Instance;
+        if (player == null || mapManager == null || monsterManager == null
+            || messageSystem == null || calendar == null)
         {
             Debug.LogError(
-                "Cannot load a game without active Player, MapManager, MonsterManager, and MessageSystem components.");
+                "Cannot load a game without active Player, MapManager, MonsterManager, MessageSystem, and GameCalendar components.");
             pendingSnapshot = null;
             return false;
         }
@@ -322,6 +325,12 @@ public static class GameSaveManager
             return false;
         }
 
+        if (!calendar.TryRestoreElapsedSeconds(snapshot.calendarElapsedSeconds))
+        {
+            pendingSnapshot = null;
+            return false;
+        }
+
         pendingSnapshot = null;
         return true;
     }
@@ -333,10 +342,12 @@ public static class GameSaveManager
         MapManager mapManager = MapManager.Instance;
         MonsterManager monsterManager = MonsterManager.Instance;
         MessageSystem messageSystem = MessageSystem.Instance;
-        if (player == null || mapManager == null || monsterManager == null || messageSystem == null)
+        GameCalendar calendar = GameCalendar.Instance;
+        if (player == null || mapManager == null || monsterManager == null
+            || messageSystem == null || calendar == null)
         {
             Debug.LogError(
-                "Cannot capture a game save without active Player, MapManager, MonsterManager, and MessageSystem components.");
+                "Cannot capture a game save without active Player, MapManager, MonsterManager, MessageSystem, and GameCalendar components.");
             return false;
         }
 
@@ -345,6 +356,7 @@ public static class GameSaveManager
             version = CurrentSaveVersion,
             savedAtUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
             elapsedGameTimeSeconds = monsterManager.ElapsedGameTimeSeconds,
+            calendarElapsedSeconds = calendar.ElapsedSeconds,
             hasSavedSummonVillagerManaCost = true,
             summonVillagerManaCost = player.SummonVillagerManaCost,
             playerResources = CapturePlayerResources(player),
@@ -2028,6 +2040,7 @@ public static class GameSaveManager
             || snapshot.roads == null
             || snapshot.monsters == null
             || snapshot.monsterAttackSchedules == null
+            || !IsFiniteNonnegative(snapshot.calendarElapsedSeconds)
             || !IsFiniteNonnegative(snapshot.elapsedGameTimeSeconds))
         {
             return false;

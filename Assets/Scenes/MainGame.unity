@@ -2069,6 +2069,7 @@ GameObject:
   - component: {fileID: 1876010041}
   - component: {fileID: 317507343}
   - component: {fileID: 317507344}
+  - component: {fileID: 317507345}
   m_Layer: 0
   m_Name: GameOverlord
   m_TagString: Untagged
@@ -2131,6 +2132,18 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MonsterManager
   monsterPrefab: {fileID: 7357056511071685196, guid: 73742cf9726da894e878495ca364dbad, type: 3}
+--- !u!114 &317507345
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317507340}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6d2fb19cc5244a4898e10b8a8c719c31, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::GameCalendar
 --- !u!1 &326455561
 GameObject:
   m_ObjectHideFlags: 0

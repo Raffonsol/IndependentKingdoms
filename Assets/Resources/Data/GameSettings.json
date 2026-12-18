@@ -15,6 +15,12 @@
         "messageVisibleCount": 6,
         "quickMessageDurationSeconds": 5
     },
+    "calendarSettings": {
+        "dayDurationSeconds": 120,
+        "nightDurationSeconds": 60,
+        "daysPerSeason": 3,
+        "nightOverlayOpacity": 0.35
+    },
     "mapSettings": {
         "mapSize": { "x": 1000, "y": 1000 },
         "gridCellSize": 2,
