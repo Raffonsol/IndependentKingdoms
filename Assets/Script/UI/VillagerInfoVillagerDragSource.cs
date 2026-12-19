@@ -5,6 +5,7 @@ using UnityEngine.UI;
 
 [RequireComponent(typeof(TextMeshProUGUI))]
 public class VillagerInfoVillagerDragSource : MonoBehaviour,
+    IPointerClickHandler,
     IBeginDragHandler,
     IDragHandler,
     IEndDragHandler
@@ -64,6 +65,22 @@ public class VillagerInfoVillagerDragSource : MonoBehaviour,
         canvasGroup.blocksRaycasts = false;
         CreateDragPreview();
         UpdateDragPreviewPosition(eventData);
+    }
+
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (villager == null || !villager.isActiveAndEnabled)
+        {
+            return;
+        }
+
+        if (UIManager.Instance == null)
+        {
+            Debug.LogError("Cannot show villager details because no UIManager is active.", this);
+            return;
+        }
+
+        UIManager.Instance.ShowVillagerDetails(villager);
     }
 
     public void OnDrag(PointerEventData eventData)

@@ -63,6 +63,13 @@ public class GameCamera : MonoBehaviour
         transform.position += movement;
     }
 
+    public void FocusOn(Vector3 worldPosition)
+    {
+        movementVelocity = Vector2.zero;
+        isDragging = false;
+        transform.position = new Vector3(worldPosition.x, worldPosition.y, transform.position.z);
+    }
+
     private void UpdateZoom()
     {
         if (attachedCamera == null)

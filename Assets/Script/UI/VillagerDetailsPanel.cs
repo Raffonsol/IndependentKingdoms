@@ -7,6 +7,7 @@ public class VillagerDetailsPanel : MonoBehaviour
 {
     [SerializeField] private TMP_Text detailsText;
     [SerializeField] private Button assignJobButton;
+    [SerializeField] private Button targetVillagerButton;
 
     private Villager villager;
 
@@ -23,6 +24,15 @@ public class VillagerDetailsPanel : MonoBehaviour
         }
 
         ConfigureAssignJobButton();
+        ConfigureTargetVillagerButton();
+    }
+
+    private void OnDestroy()
+    {
+        if (targetVillagerButton != null)
+        {
+            targetVillagerButton.onClick.RemoveListener(FocusCameraOnVillager);
+        }
     }
 
     private void Update()
@@ -118,6 +128,41 @@ public class VillagerDetailsPanel : MonoBehaviour
         }
 
         UIManager.Instance.ShowVillagerJobAssignment(villager);
+    }
+
+    private void ConfigureTargetVillagerButton()
+    {
+        if (targetVillagerButton == null)
+        {
+            Debug.LogError("Villager details panel requires a target-villager button reference.", this);
+            return;
+        }
+
+        targetVillagerButton.onClick.AddListener(FocusCameraOnVillager);
+    }
+
+    private void FocusCameraOnVillager()
+    {
+        if (villager == null || !villager.isActiveAndEnabled)
+        {
+            return;
+        }
+
+        UnityEngine.Camera mainCamera = UnityEngine.Camera.main;
+        if (mainCamera == null)
+        {
+            Debug.LogError("Cannot focus the camera because there is no main camera.", this);
+            return;
+        }
+
+        GameCamera gameCamera = mainCamera.GetComponent<GameCamera>();
+        if (gameCamera == null)
+        {
+            Debug.LogError("The main camera does not have a GameCamera component.", mainCamera);
+            return;
+        }
+
+        gameCamera.FocusOn(villager.transform.position);
     }
 
     private void RefreshDetails()
