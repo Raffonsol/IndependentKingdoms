@@ -34,6 +34,18 @@ public class MapManager : MonoBehaviour
         public GameObject houseObject;
     }
 
+    private sealed class GeneratedRiver
+    {
+        public readonly List<Vector2Int> centerline;
+        public readonly HashSet<Vector2Int> cells;
+
+        public GeneratedRiver(List<Vector2Int> riverCenterline, HashSet<Vector2Int> riverCells)
+        {
+            centerline = riverCenterline;
+            cells = riverCells;
+        }
+    }
+
     private struct PathfindingNode
     {
         public Vector2Int cell;
@@ -508,6 +520,11 @@ public class MapManager : MonoBehaviour
     private readonly List<RoadRecord> roads = new List<RoadRecord>();
     private readonly HashSet<Vector2Int> roadCells = new HashSet<Vector2Int>();
     private readonly HashSet<Vector2Int> waterCells = new HashSet<Vector2Int>();
+    private readonly HashSet<Vector2Int> fordWalkableCells = new HashSet<Vector2Int>();
+    private readonly HashSet<Vector2Int> occupiedPlacementCells =
+        new HashSet<Vector2Int>();
+    private int occupiedPlacementCellsFrame = -1;
+    private readonly List<GeneratedRiver> generatedRivers = new List<GeneratedRiver>();
     private int[] pathComponentIds;
     private int pathComponentRevision = -1;
     private int pathComponentMinimumCellX;
@@ -878,6 +895,7 @@ public class MapManager : MonoBehaviour
             ? new System.Random()
             : new System.Random(generation.randomSeed);
         HashSet<Vector2Int> determinedCells = new HashSet<Vector2Int>();
+        generatedRivers.Clear();
         AddIrregularCoastWater(
             determinedCells,
             random,
@@ -887,12 +905,13 @@ public class MapManager : MonoBehaviour
 
         for (int riverIndex = 0; riverIndex < generation.riverCount; riverIndex++)
         {
-            AddRandomRiver(
-                determinedCells,
+            GeneratedRiver river = AddRandomRiver(
                 random,
                 minimumCell,
                 maximumCell,
                 generation);
+            generatedRivers.Add(river);
+            determinedCells.UnionWith(river.cells);
         }
 
         return determinedCells;
@@ -1004,8 +1023,7 @@ public class MapManager : MonoBehaviour
         }
     }
 
-    private static void AddRandomRiver(
-        HashSet<Vector2Int> cells,
+    private static GeneratedRiver AddRandomRiver(
         System.Random random,
         Vector2Int minimumCell,
         Vector2Int maximumCell,
@@ -1038,7 +1056,9 @@ public class MapManager : MonoBehaviour
         int riverWidth = random.Next(
             generation.minimumRiverWidthCells,
             generation.maximumRiverWidthCells + 1);
-        AddRiverCells(cells, centerline, riverWidth, minimumCell, maximumCell);
+        HashSet<Vector2Int> riverCells = new HashSet<Vector2Int>();
+        AddRiverCells(riverCells, centerline, riverWidth, minimumCell, maximumCell);
+        return new GeneratedRiver(centerline, riverCells);
     }
 
     private static Vector2Int GetRandomBoundaryCell(
@@ -1553,6 +1573,7 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
+        generatedRivers.Clear();
         List<Vector2Int> cells = new List<Vector2Int>(savedCells.Length);
         HashSet<Vector2Int> uniqueCells = new HashSet<Vector2Int>();
         foreach (GameSaveCell savedCell in savedCells)
@@ -1588,6 +1609,7 @@ public class MapManager : MonoBehaviour
 
         waterTileObjects.Clear();
         waterCells.Clear();
+        fordWalkableCells.Clear();
     }
 
     private static int CompareGridCells(Vector2Int first, Vector2Int second)
@@ -1638,6 +1660,8 @@ public class MapManager : MonoBehaviour
         roads.Clear();
         roadCells.Clear();
         resourceReservations.Clear();
+        occupiedPlacementCells.Clear();
+        occupiedPlacementCellsFrame = -1;
         claimedHouseCells.Clear();
         communityStorageCells.Clear();
         housePlotQueue.Clear();
@@ -1652,10 +1676,10 @@ public class MapManager : MonoBehaviour
         communityStorageIconInstances.Clear();
 
         if (!RestoreWaterCells(snapshot.waterCells)
+            || !RestoreEnvironmentObjects(snapshot.environmentObjects)
             || !RestoreRoads(snapshot.roads)
             || !RestoreResourceObjects(snapshot.resourceObjects)
             || !RestoreOutcrops(snapshot.outcrops)
-            || !RestoreEnvironmentObjects(snapshot.environmentObjects)
             || !RestoreCommunityStorages(snapshot.communityStorages))
         {
             return false;
@@ -1910,9 +1934,11 @@ public class MapManager : MonoBehaviour
 
             foreach (Vector2Int cell in cellsToAdd)
             {
-                if (waterCells.Contains(cell))
+                if (IsCellWaterBlocked(cell) || IsEnvironmentCellOccupied(cell))
                 {
-                    Debug.LogError("A saved road overlaps an occupied water cell.", this);
+                    Debug.LogError(
+                        "A saved road overlaps an occupied water or environment cell.",
+                        this);
                     return false;
                 }
 
@@ -1935,7 +1961,7 @@ public class MapManager : MonoBehaviour
                 || savedObject.remainingResources == null
                 || !TryParseCell(savedObject.gridCell, out Vector2Int cell)
                 || !TryParseSavePosition(savedObject.position, out Vector3 position)
-                || waterCells.Contains(cell)
+                || IsCellWaterBlocked(cell)
                 || roadCells.Contains(cell)
                 || resourceObjectsByCell.ContainsKey(cell)
                 || environmentObjectsByCell.ContainsKey(cell))
@@ -2185,7 +2211,7 @@ public class MapManager : MonoBehaviour
                     }
 
                     if (roadCells.Contains(cell)
-                        || waterCells.Contains(cell)
+                        || IsCellWaterBlocked(cell)
                         || resourceObjectsByCell.ContainsKey(cell)
                         || environmentObjectsByCell.ContainsKey(cell)
                         || claimedHouseCells.Contains(cell)
@@ -2235,8 +2261,7 @@ public class MapManager : MonoBehaviour
             if (savedObject == null
                 || !savedObject.hasGridCell
                 || !TryParseCell(savedObject.gridCell, out Vector2Int cell)
-                || !TryParseSavePosition(savedObject.position, out Vector3 position)
-                || IsCellOccupiedForResourceSpawn(cell, false))
+                || !TryParseSavePosition(savedObject.position, out Vector3 position))
             {
                 Debug.LogError(
                     "A saved environment object contains invalid or overlapping placement data.",
@@ -2252,6 +2277,16 @@ public class MapManager : MonoBehaviour
                 Debug.LogError(
                     "Could not resolve saved environment object '"
                     + savedObject.definitionId + "'.",
+                    this);
+                return false;
+            }
+
+            bool isRiverCrossing =
+                definition.placementMode == EnvironmentObjectPlacementMode.RiverCrossing;
+            if (IsCellOccupiedForResourceSpawn(cell, false, null, isRiverCrossing))
+            {
+                Debug.LogError(
+                    "A saved environment object contains invalid or overlapping placement data.",
                     this);
                 return false;
             }
@@ -2289,7 +2324,11 @@ public class MapManager : MonoBehaviour
 
             foreach (Vector2Int occupiedCell in occupiedCells)
             {
-                if (IsCellOccupiedForResourceSpawn(occupiedCell, false))
+                if (IsCellOccupiedForResourceSpawn(
+                        occupiedCell,
+                        false,
+                        null,
+                        isRiverCrossing))
                 {
                     Debug.LogError(
                         "A saved environment object overlaps another occupied map cell.",
@@ -2384,7 +2423,7 @@ public class MapManager : MonoBehaviour
                 {
                     Vector2Int cell = new Vector2Int(origin.x + x, origin.y + y);
                     if (roadCells.Contains(cell)
-                        || waterCells.Contains(cell)
+                        || IsCellWaterBlocked(cell)
                         || resourceObjectsByCell.ContainsKey(cell)
                         || environmentObjectsByCell.ContainsKey(cell)
                         || !communityStorageCells.Add(cell))
@@ -2574,29 +2613,122 @@ public class MapManager : MonoBehaviour
         get { return transform.position; }
     }
 
-    public IEnumerable<Vector2Int> OccupiedResourceCells
+    public IEnumerable<Vector2Int> OccupiedPlacementCells
     {
-        get { return resourceObjectsByCell.Keys; }
+        get
+        {
+            RefreshOccupiedPlacementCells();
+            return occupiedPlacementCells;
+        }
     }
 
-    public IEnumerable<Vector2Int> OccupiedEnvironmentCells
+    private void RefreshOccupiedPlacementCells()
     {
-        get { return environmentObjectsByCell.Keys; }
+        if (occupiedPlacementCellsFrame == Time.frameCount)
+        {
+            return;
+        }
+
+        occupiedPlacementCells.Clear();
+        if (settings == null || settings.gridCellSize <= 0f)
+        {
+            occupiedPlacementCellsFrame = Time.frameCount;
+            return;
+        }
+
+        foreach (Vector2Int cell in waterCells)
+        {
+            if (!fordWalkableCells.Contains(cell))
+            {
+                occupiedPlacementCells.Add(cell);
+            }
+        }
+
+        occupiedPlacementCells.UnionWith(resourceObjectsByCell.Keys);
+        occupiedPlacementCells.UnionWith(environmentObjectsByCell.Keys);
+        occupiedPlacementCells.UnionWith(roadCells);
+        occupiedPlacementCells.UnionWith(claimedHouseCells);
+        occupiedPlacementCells.UnionWith(communityStorageCells);
+
+        foreach (HousePlotRecord housePlot in claimedHousePlots.Values)
+        {
+            AddHousePlotCells(occupiedPlacementCells, housePlot);
+        }
+
+        foreach (HousePlotRecord workplacePlot in claimedWorkplacePlots.Values)
+        {
+            AddHousePlotCells(occupiedPlacementCells, workplacePlot);
+        }
+
+        foreach (AvailableHouseRecord availableHouse in availableHouses)
+        {
+            if (availableHouse != null)
+            {
+                AddHousePlotCells(occupiedPlacementCells, availableHouse.housePlot);
+            }
+        }
+
+        foreach (AvailableHouseRecord workplaceHouse in claimedWorkplaceHouses.Values)
+        {
+            if (workplaceHouse != null)
+            {
+                AddHousePlotCells(occupiedPlacementCells, workplaceHouse.housePlot);
+            }
+        }
+
+        Player player = Player.Instance;
+        if (player != null)
+        {
+            foreach (VillagerRecord record in player.Villagers)
+            {
+                Villager villager = record != null ? record.Villager : null;
+                if (villager != null && villager.gameObject.activeInHierarchy)
+                {
+                    occupiedPlacementCells.Add(WorldPositionToGridCell(
+                        villager.transform.position,
+                        settings.gridCellSize));
+                }
+            }
+        }
+
+        MonsterManager monsterManager = MonsterManager.Instance;
+        if (monsterManager != null)
+        {
+            foreach (Monster monster in monsterManager.Monsters)
+            {
+                if (monster != null && monster.gameObject.activeInHierarchy)
+                {
+                    occupiedPlacementCells.Add(WorldPositionToGridCell(
+                        monster.transform.position,
+                        settings.gridCellSize));
+                }
+            }
+        }
+
+        occupiedPlacementCellsFrame = Time.frameCount;
     }
 
-    public IEnumerable<Vector2Int> OccupiedWaterCells
+    private static void AddHousePlotCells(
+        HashSet<Vector2Int> cells,
+        HousePlotRecord housePlot)
     {
-        get { return waterCells; }
-    }
+        if (cells == null
+            || housePlot == null
+            || housePlot.dimensions.x <= 0
+            || housePlot.dimensions.y <= 0)
+        {
+            return;
+        }
 
-    public IEnumerable<Vector2Int> RoadCells
-    {
-        get { return roadCells; }
-    }
-
-    public IEnumerable<Vector2Int> ClaimedHouseCells
-    {
-        get { return claimedHouseCells; }
+        for (int x = 0; x < housePlot.dimensions.x; x++)
+        {
+            for (int y = 0; y < housePlot.dimensions.y; y++)
+            {
+                cells.Add(new Vector2Int(
+                    housePlot.originCell.x + x,
+                    housePlot.originCell.y + y));
+            }
+        }
     }
 
     public int CompletedHouseCount
@@ -3872,7 +4004,7 @@ public class MapManager : MonoBehaviour
 
     public bool IsCellOccupiedByMapObject(Vector2Int cell)
     {
-        return waterCells.Contains(cell)
+        return IsCellWaterBlocked(cell)
             || IsResourceCellOccupied(cell)
             || IsEnvironmentCellOccupied(cell);
     }
@@ -4721,6 +4853,11 @@ public class MapManager : MonoBehaviour
             || IsOccupiedByStartedHouse(cell);
     }
 
+    private bool IsCellWaterBlocked(Vector2Int cell)
+    {
+        return waterCells.Contains(cell) && !fordWalkableCells.Contains(cell);
+    }
+
     private bool IsResourceCellOccupied(Vector2Int cell)
     {
         return resourceObjectsByCell.TryGetValue(
@@ -5005,7 +5142,7 @@ public class MapManager : MonoBehaviour
 
         foreach (Vector2Int cell in occupiedCells)
         {
-            if (waterCells.Contains(cell))
+            if (IsCellWaterBlocked(cell))
             {
                 return false;
             }
@@ -5144,7 +5281,8 @@ public class MapManager : MonoBehaviour
 
     private bool TryRegisterEnvironmentObject(
         EnvironmentObject environmentObject,
-        Vector2Int? anchorCell = null)
+        Vector2Int? anchorCell = null,
+        HashSet<Vector2Int> expectedRiverCells = null)
     {
         if (environmentObject == null
             || settings == null
@@ -5164,19 +5302,80 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
-        foreach (Vector2Int cell in occupiedCells)
+        HashSet<Vector2Int> fordWaterCells = new HashSet<Vector2Int>();
+        bool isRiverCrossing =
+            environmentObject.PlacementMode == EnvironmentObjectPlacementMode.RiverCrossing;
+        if (isRiverCrossing)
         {
-            if (waterCells.Contains(cell))
+            EnvironmentObjectDefinition definition =
+                FindEnvironmentObjectDefinition(environmentObject.DefinitionId);
+            if (definition == null
+                || !TryGetRiverCrossingWaterCells(
+                    anchor,
+                    environmentObject.transform.right,
+                    definition.riverCrossingSpanCells,
+                    settings.gridCellSize,
+                    expectedRiverCells ?? waterCells,
+                    occupiedCells,
+                    out Vector2Int[] crossingCells))
             {
                 return false;
             }
+
+            fordWaterCells.UnionWith(crossingCells);
+            foreach (Vector2Int cell in fordWaterCells)
+            {
+                if (fordWalkableCells.Contains(cell))
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (isRiverCrossing)
+        {
+            foreach (Vector2Int cell in fordWaterCells)
+            {
+                if (IsCellOccupiedForResourceSpawn(cell, true, null, true))
+                {
+                    return false;
+                }
+            }
+        }
+        else
+        {
+            foreach (Vector2Int cell in occupiedCells)
+            {
+                if (!IsCellInsideMap(cell) || IsCellWaterBlocked(cell))
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (isRiverCrossing && fordWaterCells.Count == 0)
+        {
+            return false;
+        }
+
+        if (isRiverCrossing)
+        {
+            occupiedCells = new Vector2Int[fordWaterCells.Count];
+            fordWaterCells.CopyTo(occupiedCells);
         }
 
         environmentObject.SetGridCells(anchor, occupiedCells);
         registeredEnvironmentObjects.Add(environmentObject);
-        foreach (Vector2Int cell in occupiedCells)
+        if (isRiverCrossing)
         {
-            AddEnvironmentObjectToCell(cell, environmentObject);
+            fordWalkableCells.UnionWith(fordWaterCells);
+        }
+        else
+        {
+            foreach (Vector2Int cell in occupiedCells)
+            {
+                AddEnvironmentObjectToCell(cell, environmentObject);
+            }
         }
 
         return true;
@@ -5192,9 +5391,13 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
-        Vector2Int anchor = WorldPositionToGridCell(
-            environmentObject.transform.position,
-            settings.gridCellSize);
+        bool isRiverCrossing =
+            environmentObject.PlacementMode == EnvironmentObjectPlacementMode.RiverCrossing;
+        Vector2Int anchor = isRiverCrossing
+            ? environmentObject.GridCell
+            : WorldPositionToGridCell(
+                environmentObject.transform.position,
+                settings.gridCellSize);
         if (!environmentObject.TryGetOccupiedGridCells(
                 settings.gridCellSize,
                 out Vector2Int[] newCells,
@@ -5203,8 +5406,39 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
+        if (environmentObject.PlacementMode == EnvironmentObjectPlacementMode.RiverCrossing)
+        {
+            EnvironmentObjectDefinition definition =
+                FindEnvironmentObjectDefinition(environmentObject.DefinitionId);
+            if (definition == null
+                || !TryGetRiverCrossingWaterCells(
+                    anchor,
+                    environmentObject.transform.right,
+                    definition.riverCrossingSpanCells,
+                    settings.gridCellSize,
+                    waterCells,
+                    newCells,
+                    out Vector2Int[] crossingCells))
+            {
+                return false;
+            }
+
+            newCells = crossingCells;
+        }
+
         List<Vector2Int> previousCells =
             new List<Vector2Int>(environmentObject.OccupiedGridCells);
+        if (isRiverCrossing)
+        {
+            foreach (Vector2Int cell in newCells)
+            {
+                if (fordWalkableCells.Contains(cell) && !previousCells.Contains(cell))
+                {
+                    return false;
+                }
+            }
+        }
+
         environmentObject.SetGridCells(anchor, newCells);
         bool changed = previousCells.Count != newCells.Length;
         if (!changed)
@@ -5221,12 +5455,29 @@ public class MapManager : MonoBehaviour
 
         foreach (Vector2Int cell in previousCells)
         {
-            RemoveEnvironmentObjectFromCell(cell, environmentObject);
+            if (environmentObject.PlacementMode == EnvironmentObjectPlacementMode.RiverCrossing)
+            {
+                fordWalkableCells.Remove(cell);
+            }
+            else
+            {
+                RemoveEnvironmentObjectFromCell(cell, environmentObject);
+            }
         }
 
         foreach (Vector2Int cell in newCells)
         {
-            AddEnvironmentObjectToCell(cell, environmentObject);
+            if (environmentObject.PlacementMode == EnvironmentObjectPlacementMode.RiverCrossing)
+            {
+                if (waterCells.Contains(cell))
+                {
+                    fordWalkableCells.Add(cell);
+                }
+            }
+            else
+            {
+                AddEnvironmentObjectToCell(cell, environmentObject);
+            }
         }
 
         if (changed)
@@ -5278,7 +5529,14 @@ public class MapManager : MonoBehaviour
 
         foreach (Vector2Int cell in environmentObject.OccupiedGridCells)
         {
-            RemoveEnvironmentObjectFromCell(cell, environmentObject);
+            if (environmentObject.PlacementMode == EnvironmentObjectPlacementMode.RiverCrossing)
+            {
+                fordWalkableCells.Remove(cell);
+            }
+            else
+            {
+                RemoveEnvironmentObjectFromCell(cell, environmentObject);
+            }
         }
 
         PathfindingRevision++;
@@ -6469,7 +6727,7 @@ public class MapManager : MonoBehaviour
                     || cellMaximum.x > mapMaximum.x
                     || cellMaximum.y > mapMaximum.y
                     || roadCells.Contains(cell)
-                    || waterCells.Contains(cell)
+                    || IsCellWaterBlocked(cell)
                     || claimedHouseCells.Contains(cell)
                     || communityStorageCells.Contains(cell)
                     || IsEnvironmentCellOccupied(cell)
@@ -6867,6 +7125,10 @@ public class MapManager : MonoBehaviour
         roads.Clear();
         roadCells.Clear();
         waterCells.Clear();
+        fordWalkableCells.Clear();
+        occupiedPlacementCells.Clear();
+        occupiedPlacementCellsFrame = -1;
+        generatedRivers.Clear();
         waterTileObjects.Clear();
         resourceObjectsByCell.Clear();
         registeredResourceObjects.Clear();
@@ -7297,6 +7559,19 @@ public class MapManager : MonoBehaviour
             }
         }
 
+        if (definition.placementMode == EnvironmentObjectPlacementMode.RiverCrossing)
+        {
+            SpawnRiverCrossingEnvironmentObjects(
+                definition,
+                prefab,
+                spawnSettings,
+                random,
+                gridCellSize,
+                minimumDistanceSquared,
+                existingObjectPositions);
+            return;
+        }
+
         int spawnedCount = 0;
         for (int objectIndex = 0; objectIndex < spawnSettings.count; objectIndex++)
         {
@@ -7405,6 +7680,249 @@ public class MapManager : MonoBehaviour
                 + "'. Increase placement attempts or reduce count/spacing.",
                 this);
         }
+    }
+
+    private void SpawnRiverCrossingEnvironmentObjects(
+        EnvironmentObjectDefinition definition,
+        GameObject prefab,
+        MapObjectSpawnSettings spawnSettings,
+        System.Random random,
+        float gridCellSize,
+        float minimumDistanceSquared,
+        List<Vector3> existingObjectPositions)
+    {
+        int spawnedCount = 0;
+        for (int objectIndex = 0; objectIndex < spawnSettings.count; objectIndex++)
+        {
+            if (generatedRivers.Count == 0)
+            {
+                break;
+            }
+
+            GeneratedRiver river = generatedRivers[objectIndex % generatedRivers.Count];
+            if (!TrySpawnRiverCrossingOnRiver(
+                    definition,
+                    prefab,
+                    spawnSettings,
+                    river,
+                    random,
+                    gridCellSize,
+                    minimumDistanceSquared,
+                    existingObjectPositions,
+                    out EnvironmentObject environmentObject))
+            {
+                continue;
+            }
+
+            existingObjectPositions.Add(environmentObject.transform.position);
+            spawnedCount++;
+        }
+
+        if (spawnedCount < spawnSettings.count)
+        {
+            Debug.LogWarning(
+                "Placed " + spawnedCount + " of " + spawnSettings.count
+                + " requested river crossings for '" + definition.id
+                + "'. Check that the configured scale covers the river width and increase placement attempts.",
+                this);
+        }
+    }
+
+    private bool TrySpawnRiverCrossingOnRiver(
+        EnvironmentObjectDefinition definition,
+        GameObject prefab,
+        MapObjectSpawnSettings spawnSettings,
+        GeneratedRiver river,
+        System.Random random,
+        float gridCellSize,
+        float minimumDistanceSquared,
+        List<Vector3> existingObjectPositions,
+        out EnvironmentObject spawnedObject)
+    {
+        spawnedObject = null;
+        if (river == null || river.centerline == null || river.centerline.Count < 3)
+        {
+            return false;
+        }
+
+        for (int attempt = 0; attempt < spawnSettings.placementAttemptsPerObject; attempt++)
+        {
+            int centerlineIndex = random.Next(1, river.centerline.Count - 1);
+            Vector2Int cell = river.centerline[centerlineIndex];
+            Vector2 flowDirection = (Vector2)(
+                river.centerline[centerlineIndex + 1]
+                - river.centerline[centerlineIndex - 1]);
+            if (flowDirection.sqrMagnitude <= Mathf.Epsilon)
+            {
+                continue;
+            }
+
+            flowDirection.Normalize();
+            float rotation = Mathf.Atan2(flowDirection.y, flowDirection.x) * Mathf.Rad2Deg;
+            Vector3 position = GridCellToWorldPosition(cell, gridCellSize);
+            position.z = transform.position.z;
+            bool isTooClose = false;
+            foreach (Vector3 existingPosition in existingObjectPositions)
+            {
+                if ((position - existingPosition).sqrMagnitude < minimumDistanceSquared)
+                {
+                    isTooClose = true;
+                    break;
+                }
+            }
+
+            if (isTooClose)
+            {
+                continue;
+            }
+
+            float scale = RandomRange(
+                random,
+                spawnSettings.scaleRange.x,
+                spawnSettings.scaleRange.y);
+            int stage = random.Next(definition.initialStage, definition.finalStage + 1);
+            if (!TryCreateEnvironmentObject(
+                    definition,
+                    prefab,
+                    position,
+                    Quaternion.Euler(0f, 0f, rotation),
+                    false,
+                    Vector3.zero,
+                    scale,
+                    out EnvironmentObject candidate,
+                    stage))
+            {
+                continue;
+            }
+
+            if (!TryCenterEnvironmentObjectVisual(candidate, position)
+                || !candidate.TryGetOccupiedGridCells(
+                        gridCellSize,
+                        out Vector2Int[] occupiedCells,
+                        cell))
+            {
+                Destroy(candidate.gameObject);
+                continue;
+            }
+
+            if (!TryGetRiverCrossingWaterCells(
+                    cell,
+                    flowDirection,
+                    definition.riverCrossingSpanCells,
+                    gridCellSize,
+                    river.cells,
+                    occupiedCells,
+                    out Vector2Int[] fordWaterCells))
+            {
+                Destroy(candidate.gameObject);
+                continue;
+            }
+
+            bool overlaps = false;
+            foreach (Vector2Int occupiedCell in fordWaterCells)
+            {
+                if (IsCellOccupiedForResourceSpawn(occupiedCell, true, null, true)
+                    || fordWalkableCells.Contains(occupiedCell))
+                {
+                    overlaps = true;
+                    break;
+                }
+            }
+
+            if (overlaps
+                || !TryRegisterEnvironmentObject(candidate, cell, river.cells))
+            {
+                Destroy(candidate.gameObject);
+                continue;
+            }
+
+            PathfindingRevision++;
+            spawnedObject = candidate;
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryGetRiverCrossingWaterCells(
+        Vector2Int centerCell,
+        Vector2 flowDirection,
+        int spanCells,
+        float gridCellSize,
+        IEnumerable<Vector2Int> riverCells,
+        Vector2Int[] spriteBoundsCells,
+        out Vector2Int[] fordWaterCells)
+    {
+        fordWaterCells = null;
+        if (spanCells <= 0
+            || gridCellSize <= 0f
+            || flowDirection.sqrMagnitude <= Mathf.Epsilon
+            || riverCells == null
+            || spriteBoundsCells == null)
+        {
+            return false;
+        }
+
+        flowDirection.Normalize();
+        Vector3 center = GridCellToWorldPosition(centerCell, gridCellSize);
+        float halfSpan = spanCells * gridCellSize * 0.5f;
+        float centerOffset = spanCells % 2 == 0 ? gridCellSize * 0.5f : 0f;
+        float minimumFlowOffset = centerOffset - halfSpan;
+        float maximumFlowOffset = centerOffset + halfSpan;
+        List<Vector2Int> coveredWaterCells = new List<Vector2Int>();
+        foreach (Vector2Int riverCell in riverCells)
+        {
+            if (!waterCells.Contains(riverCell))
+            {
+                continue;
+            }
+
+            Vector3 riverCellPosition = GridCellToWorldPosition(riverCell, gridCellSize);
+            Vector2 offset = riverCellPosition - center;
+            float flowOffset = Vector2.Dot(offset, flowDirection);
+            if (flowOffset < minimumFlowOffset || flowOffset >= maximumFlowOffset)
+            {
+                continue;
+            }
+
+            if (!IsCellInsideMap(riverCell)
+                || !ArrayContains(spriteBoundsCells, riverCell))
+            {
+                return false;
+            }
+
+            coveredWaterCells.Add(riverCell);
+        }
+
+        if (coveredWaterCells.Count == 0)
+        {
+            return false;
+        }
+
+        fordWaterCells = coveredWaterCells.ToArray();
+        return true;
+    }
+
+    private static bool TryCenterEnvironmentObjectVisual(
+        EnvironmentObject environmentObject,
+        Vector3 targetVisualCenter)
+    {
+        if (environmentObject == null)
+        {
+            return false;
+        }
+
+        SpriteRenderer visualRenderer =
+            environmentObject.GetComponentInChildren<SpriteRenderer>();
+        if (visualRenderer == null)
+        {
+            return false;
+        }
+
+        Vector3 visualOffset = visualRenderer.bounds.center
+            - environmentObject.transform.position;
+        environmentObject.transform.position = targetVisualCenter - visualOffset;
+        return true;
     }
 
     private void SpawnOutcrops()
@@ -8028,10 +8546,11 @@ public class MapManager : MonoBehaviour
     private bool IsCellOccupiedForResourceSpawn(
         Vector2Int cell,
         bool includeActors = true,
-        Villager ignoredVillager = null)
+        Villager ignoredVillager = null,
+        bool allowWaterCell = false)
     {
         if (!IsCellInsideMap(cell)
-            || waterCells.Contains(cell)
+            || (!allowWaterCell && IsCellWaterBlocked(cell))
             || resourceObjectsByCell.ContainsKey(cell)
             || environmentObjectsByCell.ContainsKey(cell)
             || roadCells.Contains(cell)
@@ -8716,7 +9235,7 @@ public class MapManager : MonoBehaviour
                 false);
             foreach (Vector2Int cell in cells)
             {
-                if (waterCells.Contains(cell))
+                if (IsCellWaterBlocked(cell))
                 {
                     failureReason = "The road intersects an occupied water cell.";
                     return false;

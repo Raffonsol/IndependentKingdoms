@@ -1466,6 +1466,12 @@ public enum MapObjectOccupancyMode
     ConfiguredCells
 }
 
+public enum EnvironmentObjectPlacementMode
+{
+    Land,
+    RiverCrossing
+}
+
 [Serializable]
 public class ResourceObjectDefinitionRecord
 {
@@ -1550,6 +1556,8 @@ public class EnvironmentObjectDefinitionRecord
 {
     public string id;
     public MapObjectSpawnSettings spawnSettings;
+    public string placementMode;
+    public int riverCrossingSpanCells;
     public string occupancyMode;
     public Vector2 sortingAnchorOffset;
     public string sortingLayerName;
@@ -1563,6 +1571,8 @@ public class EnvironmentObjectDefinition
 {
     public string id;
     public MapObjectSpawnSettings spawnSettings;
+    public EnvironmentObjectPlacementMode placementMode;
+    public int riverCrossingSpanCells;
     public MapObjectOccupancyMode occupancyMode;
     public Vector2 sortingAnchorOffset;
     public string sortingLayerName;

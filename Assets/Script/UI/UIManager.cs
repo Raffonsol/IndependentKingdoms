@@ -49,8 +49,6 @@ public class UIManager : MonoBehaviour
     [SerializeField] private bool showDebugGrid;
     [SerializeField] private Color debugGridColor = new Color(0.1f, 0.85f, 1f, 0.55f);
     [SerializeField] private Color debugOccupiedCellFillColor = new Color(1f, 0.2f, 0.1f, 0.3f);
-    [SerializeField] private Color debugRoadCellFillColor = new Color(0.1f, 1f, 0.2f, 0.45f);
-    [SerializeField] private Color debugHousePlotCellFillColor = new Color(0.8f, 0.2f, 1f, 0.35f);
     [SerializeField, Min(1f)] private float debugGridLineWidth = 1f;
 
     private UISettings settings;
@@ -903,9 +901,7 @@ public class UIManager : MonoBehaviour
         float maxY = mapCenter.y + mapSize.y * 0.5f;
         float gridCellSize = mapManager.GridCellSize;
         Color previousColor = GUI.color;
-        DrawOccupiedMapObjectCells(mapManager, mapCamera);
-        DrawClaimedHouseCells(mapManager, mapCamera);
-        DrawRoadCells(mapManager, mapCamera);
+        DrawOccupiedPlacementCells(mapManager, mapCamera);
         GUI.color = debugGridColor;
 
         DrawDebugGridAxis(
@@ -930,57 +926,13 @@ public class UIManager : MonoBehaviour
         GUI.color = previousColor;
     }
 
-    private void DrawOccupiedMapObjectCells(MapManager mapManager, UnityEngine.Camera mapCamera)
+    private void DrawOccupiedPlacementCells(
+        MapManager mapManager,
+        UnityEngine.Camera mapCamera)
     {
         Color previousColor = GUI.color;
         GUI.color = debugOccupiedCellFillColor;
-
-        foreach (Vector2Int cell in mapManager.OccupiedResourceCells)
-        {
-            if (!mapManager.TryGetResourceObjectAtCell(cell, out ResourceObject resourceObject)
-                || resourceObject == null)
-            {
-                continue;
-            }
-
-            DrawGridCellFill(mapManager, mapCamera, cell);
-        }
-
-        foreach (Vector2Int cell in mapManager.OccupiedEnvironmentCells)
-        {
-            if (!mapManager.TryGetEnvironmentObjectAtCell(
-                    cell,
-                    out EnvironmentObject environmentObject)
-                || environmentObject == null)
-            {
-                continue;
-            }
-
-            DrawGridCellFill(mapManager, mapCamera, cell);
-        }
-
-        GUI.color = previousColor;
-    }
-
-    private void DrawRoadCells(MapManager mapManager, UnityEngine.Camera mapCamera)
-    {
-        Color previousColor = GUI.color;
-        GUI.color = debugRoadCellFillColor;
-
-        foreach (Vector2Int cell in mapManager.RoadCells)
-        {
-            DrawGridCellFill(mapManager, mapCamera, cell);
-        }
-
-        GUI.color = previousColor;
-    }
-
-    private void DrawClaimedHouseCells(MapManager mapManager, UnityEngine.Camera mapCamera)
-    {
-        Color previousColor = GUI.color;
-        GUI.color = debugHousePlotCellFillColor;
-
-        foreach (Vector2Int cell in mapManager.ClaimedHouseCells)
+        foreach (Vector2Int cell in mapManager.OccupiedPlacementCells)
         {
             DrawGridCellFill(mapManager, mapCamera, cell);
         }

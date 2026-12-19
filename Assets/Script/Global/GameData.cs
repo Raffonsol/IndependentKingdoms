@@ -2881,12 +2881,37 @@ public class GameData
                 }
 
                 if (!TryParseEnumName(
+                        record.placementMode,
+                        out EnvironmentObjectPlacementMode placementMode)
+                    || !TryParseEnumName(
                         record.occupancyMode,
                         out MapObjectOccupancyMode occupancyMode))
                 {
                     Debug.LogError(
                         "Environment object '" + record.id
-                        + "' has an invalid occupancyMode.");
+                        + "' has an invalid placementMode or occupancyMode.");
+                    return new EnvironmentObjectData();
+                }
+
+                if (placementMode == EnvironmentObjectPlacementMode.RiverCrossing
+                    && spawnSettings != null
+                    && spawnSettings.runtimeSpawning != null
+                    && spawnSettings.runtimeSpawning.maximumTotalAmount > 0)
+                {
+                    Debug.LogError(
+                        "River-crossing environment objects cannot use runtime spawning "
+                        + "because saved worlds do not retain generated river centerlines.");
+                    return new EnvironmentObjectData();
+                }
+
+                if ((placementMode == EnvironmentObjectPlacementMode.RiverCrossing
+                        && record.riverCrossingSpanCells <= 0)
+                    || (placementMode != EnvironmentObjectPlacementMode.RiverCrossing
+                        && record.riverCrossingSpanCells != 0))
+                {
+                    Debug.LogError(
+                        "Environment object '" + record.id
+                        + "' has an invalid riverCrossingSpanCells setting.");
                     return new EnvironmentObjectData();
                 }
 
@@ -2913,7 +2938,6 @@ public class GameData
                     if (stageRecord == null
                         || stageRecord.visuals == null
                         || stageRecord.visuals.Length == 0
-                        || string.IsNullOrWhiteSpace(stageRecord.shadowSpriteName)
                         || !IsFiniteNonNegative(stageRecord.secondsToNextStage)
                         || (!isFinalStage && stageRecord.secondsToNextStage <= 0f))
                     {
@@ -2937,23 +2961,31 @@ public class GameData
                             return new EnvironmentObjectData();
                         }
                     }
-                    else if (stageRecord.occupancyMask != null)
+                    // JsonUtility may create an empty nested record when the JSON omits it.
+                    else if (stageRecord.occupancyMask != null
+                        && (stageRecord.occupancyMask.originOffset != Vector2Int.zero
+                            || (stageRecord.occupancyMask.rows != null
+                                && stageRecord.occupancyMask.rows.Length > 0)))
                     {
                         Debug.LogError(
                             "Environment object '" + record.id
-                            + "' has an occupancy mask but does not use ConfiguredCells.");
+                            + "' contains occupancy-mask data but does not use ConfiguredCells.");
                         return new EnvironmentObjectData();
                     }
 
-                    Sprite shadowSprite =
-                        LoadEnvironmentObjectSprite(stageRecord.shadowSpriteName);
-                    if (shadowSprite == null)
+                    Sprite shadowSprite = null;
+                    if (!string.IsNullOrWhiteSpace(stageRecord.shadowSpriteName))
                     {
-                        Debug.LogError(
-                            "Environment object '" + record.id
-                            + "' references missing shadow sprite '"
-                            + stageRecord.shadowSpriteName + "'.");
-                        return new EnvironmentObjectData();
+                        shadowSprite =
+                            LoadEnvironmentObjectSprite(stageRecord.shadowSpriteName);
+                        if (shadowSprite == null)
+                        {
+                            Debug.LogError(
+                                "Environment object '" + record.id
+                                + "' references missing shadow sprite '"
+                                + stageRecord.shadowSpriteName + "'.");
+                            return new EnvironmentObjectData();
+                        }
                     }
 
                     EnvironmentObjectVisualDefinition[] visuals =
@@ -3013,6 +3045,8 @@ public class GameData
                 {
                     id = record.id,
                     spawnSettings = spawnSettings,
+                    placementMode = placementMode,
+                    riverCrossingSpanCells = record.riverCrossingSpanCells,
                     occupancyMode = occupancyMode,
                     sortingAnchorOffset = record.sortingAnchorOffset,
                     sortingLayerName = record.sortingLayerName,

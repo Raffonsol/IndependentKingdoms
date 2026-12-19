@@ -16,6 +16,7 @@
                     "maximumTotalAmount": 0
                 }
             },
+            "placementMode": "Land",
             "occupancyMode": "ConfiguredCells",
             "sortingAnchorOffset": { "x": 0, "y": 0 },
             "sortingLayerName": "Everything",
@@ -52,6 +53,43 @@
                             ".......###......."
                         ]
                     },
+                    "secondsToNextStage": 0
+                }
+            ]
+        },
+        {
+            "id": "ford",
+            "spawnSettings": {
+                "count": 2,
+                "edgePadding": 0,
+                "minimumSpacing": 0,
+                "placementAttemptsPerObject": 256,
+                "randomizeRotation": false,
+                "visualOffset": { "x": 0, "y": 0 },
+                "scaleRange": { "x": 2.2, "y": 2.2 },
+                "randomSeed": 0,
+                "runtimeSpawning": {
+                    "spawnIntervalSeconds": 0,
+                    "maximumTotalAmount": 0
+                }
+            },
+            "placementMode": "RiverCrossing",
+            "riverCrossingSpanCells": 3,
+            "occupancyMode": "SpriteBounds",
+            "sortingAnchorOffset": { "x": 0, "y": 0 },
+            "sortingLayerName": "Ground",
+            "initialStage": 1,
+            "finalStage": 1,
+            "stages": [
+                {
+                    "shadowSpriteName": "",
+                    "visuals": [
+                        {
+                            "spriteName": "ford",
+                            "color": "#FFFFFF",
+                            "sortingOrder": 0
+                        }
+                    ],
                     "secondsToNextStage": 0
                 }
             ]

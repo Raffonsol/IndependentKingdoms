@@ -12,6 +12,7 @@ public class EnvironmentObject : MonoBehaviour
 
     public bool HasGridCell { get; private set; }
     public string DefinitionId { get; private set; }
+    public EnvironmentObjectPlacementMode PlacementMode { get; private set; }
     public int CurrentStage
     {
         get { return currentStage; }
@@ -126,6 +127,7 @@ public class EnvironmentObject : MonoBehaviour
 
         definition = objectDefinition;
         DefinitionId = objectDefinition.id;
+        PlacementMode = objectDefinition.placementMode;
         return ConfigureStage(stage, elapsedGrowthSeconds);
     }
 
@@ -135,7 +137,6 @@ public class EnvironmentObject : MonoBehaviour
         if (stageDefinition == null
             || stageDefinition.visuals == null
             || stageDefinition.visuals.Length == 0
-            || stageDefinition.shadowSprite == null
             || float.IsNaN(elapsedSeconds)
             || float.IsInfinity(elapsedSeconds)
             || elapsedSeconds < 0f)
@@ -153,10 +154,19 @@ public class EnvironmentObject : MonoBehaviour
         visualRoot.position = transform.position
             + new Vector3(visualOffset.x, visualOffset.y, 0f);
 
-        if (!EnsureGroundShadow()
-            || !groundShadow.Configure(stageDefinition.shadowSprite, visualOffset))
+        if (stageDefinition.shadowSprite != null)
         {
-            return false;
+            if (!EnsureGroundShadow()
+                || !groundShadow.Configure(stageDefinition.shadowSprite, visualOffset))
+            {
+                return false;
+            }
+
+            groundShadow.gameObject.SetActive(true);
+        }
+        else if (groundShadow != null)
+        {
+            groundShadow.gameObject.SetActive(false);
         }
 
         ClearStageVisuals();
