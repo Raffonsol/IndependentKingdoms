@@ -2864,6 +2864,36 @@ public class MapManager : MonoBehaviour
         return false;
     }
 
+    public bool TryGetActiveConstructionSiteForPlot(
+        HousePlotRecord plot,
+        out HouseConstructionSite constructionSite)
+    {
+        constructionSite = null;
+        if (plot == null)
+        {
+            return false;
+        }
+
+        foreach (HouseConstructionSite candidate in activeConstructionSites)
+        {
+            HousePlotRecord candidatePlot = candidate != null ? candidate.Plot : null;
+            if (candidate == null
+                || !candidate.IsActive
+                || candidatePlot == null
+                || candidatePlot.originCell != plot.originCell
+                || candidatePlot.dimensions != plot.dimensions
+                || candidatePlot.entranceCell != plot.entranceCell)
+            {
+                continue;
+            }
+
+            constructionSite = candidate;
+            return true;
+        }
+
+        return false;
+    }
+
     public bool TryGetNearestActiveConstructionSite(
         Villager helper,
         out HouseConstructionSite nearestSite)

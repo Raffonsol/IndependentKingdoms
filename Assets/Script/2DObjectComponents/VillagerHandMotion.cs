@@ -223,6 +223,17 @@ public class VillagerHandMotion : MonoBehaviour
         arm.localRotation = startingLocalRotation;
     }
 
+    public void CancelArmHit()
+    {
+        hitTimer = 0f;
+        isHoldingPose = false;
+        if (arm != null)
+        {
+            arm.localPosition = startingLocalPosition;
+            arm.localRotation = startingLocalRotation;
+        }
+    }
+
     public void SetPaused(bool paused)
     {
         isPaused = paused;

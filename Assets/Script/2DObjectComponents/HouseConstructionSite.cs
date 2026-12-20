@@ -8,34 +8,39 @@ public class HouseConstructionSite : MonoBehaviour
 
     public bool IsActive { get; private set; }
     public Vector3 WorkPosition { get; private set; }
+    public HousePlotRecord Plot { get; private set; }
+    public float StageDurationSeconds { get; private set; }
 
-    public int WorkerCount
+    public int HammeringWorkerCount
     {
         get
         {
-            if (!IsActive)
-            {
-                return 1;
-            }
-
-            int workerCount = builder != null ? 1 : 0;
+            int workerCount = builder != null && builder.IsHammeringConstructionAt(this) ? 1 : 0;
             foreach (Villager helper in helpers)
             {
-                if (helper != null && helper.IsActivelyHelpingConstruction)
+                if (helper != null && helper.IsHammeringConstructionAt(this))
                 {
                     workerCount++;
                 }
             }
 
-            return Mathf.Max(1, workerCount);
+            return workerCount;
         }
     }
 
-    public bool BeginWorkStep(Villager owner, Vector3 workPosition)
+    public bool BeginWorkStep(
+        Villager owner,
+        HousePlotRecord plot,
+        Vector3 workPosition,
+        float stageDurationSeconds)
     {
-        if (owner == null)
+        if (owner == null
+            || plot == null
+            || stageDurationSeconds <= 0f
+            || float.IsNaN(stageDurationSeconds)
+            || float.IsInfinity(stageDurationSeconds))
         {
-            Debug.LogError("A construction site requires a builder.", this);
+            Debug.LogError("A construction work step requires a builder, plot, and positive duration.", this);
             return false;
         }
 
@@ -51,7 +56,10 @@ public class HouseConstructionSite : MonoBehaviour
         }
 
         builder = owner;
+        Plot = plot;
         WorkPosition = workPosition;
+        StageDurationSeconds = stageDurationSeconds;
+        builder.BeginConstructionWorkCycle(this, plot, stageDurationSeconds);
         IsActive = true;
         MapManager mapManager = MapManager.Instance;
         if (mapManager != null)
@@ -70,6 +78,11 @@ public class HouseConstructionSite : MonoBehaviour
         }
 
         IsActive = false;
+        if (builder != null)
+        {
+            builder.EndConstructionWorkCycle(this);
+        }
+
         MapManager mapManager = MapManager.Instance;
         if (mapManager != null)
         {

@@ -97,6 +97,11 @@ public class Villager : Combatant
         get { return hammeringTimer; }
     }
 
+    internal bool IsConstructionWorkComplete
+    {
+        get { return isConstructionWorkComplete; }
+    }
+
     internal bool IsAtHomeAnnexWorkPosition
     {
         get { return isAtHomeAnnexWorkPosition; }
@@ -127,14 +132,11 @@ public class Villager : Combatant
         get { return jobController != null && jobController.HasRequiredItemAvailable; }
     }
 
-    internal bool IsActivelyHelpingConstruction
+    internal bool IsHammeringConstructionAt(HouseConstructionSite site)
     {
-        get
-        {
-            return helpingConstructionSite != null
-                && helpingConstructionSite.IsActive
-                && isAtConstructionSite;
-        }
+        return site != null
+            && constructionWorkSite == site
+            && isConstructionWorkHammering;
     }
 
     internal bool CanStartConstructionAssistance
@@ -285,7 +287,14 @@ public class Villager : Combatant
     private float nextHousingSearchAttemptTime;
     private float behaviorTimerBeforeFoodSeeking;
     private string behaviorDescriptionBeforeFoodSeeking;
-    private float helpingConstructionHammerTimer;
+    private HouseConstructionSite constructionWorkSite;
+    private HousePlotRecord constructionWorkPlot;
+    private HousePlotRecord constructionReturnPlot;
+    private Vector2Int constructionWorkTargetCell;
+    private int constructionWorkCurrentSide;
+    private int constructionWorkTargetSide;
+    private int constructionWorkQuarterIndex;
+    private float constructionWorkQuarterProgressSeconds;
     private int housingSearchAttempts;
     private int observedRoadRevision = -1;
     private int gatheringPathfindingRevision = -1;
@@ -312,7 +321,12 @@ public class Villager : Combatant
     private bool isIdlingWithoutHome;
     private bool isStayingHomeWithoutWork;
     private bool isAtHomeWithoutWork;
-    private bool isAtConstructionSite;
+    private bool isConstructionWorkCycleActive;
+    private bool isConstructionWorkMoving;
+    private bool isConstructionWorkReturning;
+    private bool isConstructionWorkComplete;
+    private bool isConstructionWorkHammering;
+    private bool isReturningFromConstruction;
     private bool isAtHomeAnnexWorkPosition;
     private Vector3 homeAnnexEntrancePosition;
     private bool hasExplorerTarget;
@@ -349,6 +363,7 @@ public class Villager : Combatant
         }
 
         StopConstructionAssistance();
+        CancelConstructionReturn();
         if (jobController != null)
         {
             jobController.ReleaseForagingResource();
@@ -466,6 +481,12 @@ public class Villager : Combatant
 
     internal bool TryRunConstructionAssistance()
     {
+        if (isReturningFromConstruction)
+        {
+            UpdateConstructionReturn();
+            return true;
+        }
+
         if (helpingConstructionSite == null)
         {
             if (!HasPersonality(VillagerPersonalityType.Helpful)
@@ -485,8 +506,7 @@ public class Villager : Combatant
             }
 
             helpingConstructionSite = constructionSite;
-            helpingConstructionHammerTimer = 0f;
-            isAtConstructionSite = false;
+            constructionWorkPlot = constructionSite.Plot;
             if (jobController != null)
             {
                 jobController.ReleaseForagingResource();
@@ -497,33 +517,53 @@ public class Villager : Combatant
             SetCurrentBehaviorDescription("Going to help build a house");
         }
 
-        if (helpingConstructionSite == null
-            || !helpingConstructionSite.IsActive
+        if (helpingConstructionSite == null)
+        {
+            return false;
+        }
+
+        if (!helpingConstructionSite.IsActive
             || !helpingConstructionSite.HasHelper(this))
         {
             StopConstructionAssistance(helpingConstructionSite);
+            if (isReturningFromConstruction)
+            {
+                UpdateConstructionReturn();
+                return true;
+            }
+
             return false;
         }
 
         SetMovementSpeed(DefaultMovementSpeed);
+        if (isConstructionWorkCycleActive
+            && constructionWorkSite == helpingConstructionSite)
+        {
+            SetCurrentBehaviorDescription("Helping build a house");
+            UpdateConstructionWorkCycle(
+                helpingConstructionSite,
+                helpingConstructionSite.StageDurationSeconds,
+                helpingConstructionSite.HammeringWorkerCount);
+            return true;
+        }
+
         if (Vector2.Distance(transform.position, helpingConstructionSite.WorkPosition) > 0.1f)
         {
-            isAtConstructionSite = false;
             SetCurrentBehaviorDescription("Going to help build a house");
             MoveTo(helpingConstructionSite.WorkPosition, 0.1f);
             return true;
         }
 
         StopMoving();
-        isAtConstructionSite = true;
         SetCurrentBehaviorDescription("Helping build a house");
-        helpingConstructionHammerTimer -= Time.deltaTime;
-        if (helpingConstructionHammerTimer <= 0f)
-        {
-            PlayHouseHammerMotion();
-            helpingConstructionHammerTimer = houseSettings.hammerPauseDurationSeconds;
-        }
-
+        BeginConstructionWorkCycle(
+            helpingConstructionSite,
+            helpingConstructionSite.Plot,
+            helpingConstructionSite.StageDurationSeconds);
+        UpdateConstructionWorkCycle(
+            helpingConstructionSite,
+            helpingConstructionSite.StageDurationSeconds,
+            helpingConstructionSite.HammeringWorkerCount);
         return true;
     }
 
@@ -541,12 +581,24 @@ public class Villager : Combatant
         }
 
         HouseConstructionSite currentSite = helpingConstructionSite;
+        bool shouldReturnToEntrance = isConstructionWorkCycleActive
+            && constructionWorkSite == currentSite
+            && constructionWorkPlot != null;
         helpingConstructionSite = null;
-        helpingConstructionHammerTimer = 0f;
-        isAtConstructionSite = false;
         if (currentSite != null)
         {
             currentSite.Leave(this);
+        }
+
+        if (shouldReturnToEntrance)
+        {
+            BeginConstructionReturn(constructionWorkPlot);
+        }
+        else
+        {
+            StopMoving();
+            constructionWorkSite = null;
+            constructionWorkPlot = null;
         }
 
         EnterBehavior(
@@ -783,7 +835,8 @@ public class Villager : Combatant
         VillagerHousingState housingState,
         float constructionProgressSeconds,
         float constructionHammerTimer,
-        HouseDefinition definition)
+        HouseDefinition definition,
+        GameSaveVillager savedState)
     {
         if (plot == null || houseObject == null)
         {
@@ -812,6 +865,13 @@ public class Villager : Combatant
         constructionTimer = constructionProgressSeconds;
         hammeringTimer = constructionHammerTimer;
         StopMoving();
+        if ((housingState == VillagerHousingState.BuildingHouseStageOne
+                || housingState == VillagerHousingState.BuildingHouseStageTwo)
+            && !RestoreConstructionWorkCycle(savedState))
+        {
+            return false;
+        }
+
         if (isUnderConstruction && settings != null)
         {
             HouseSettings restoredHouseSettings = GameData.Instance.houseSettings;
@@ -2168,7 +2228,17 @@ public class Villager : Combatant
             }
 
             StopConstructionAssistance();
+            CancelConstructionReturn();
             ClearNoWorkBehavior();
+            UpdateFatigue(Time.deltaTime);
+            EndJobOperationFrame();
+            base.Update();
+            return;
+        }
+
+        if (isReturningFromConstruction)
+        {
+            UpdateConstructionReturn();
             UpdateFatigue(Time.deltaTime);
             EndJobOperationFrame();
             base.Update();
@@ -3957,7 +4027,11 @@ public class Villager : Combatant
         HouseConstructionSite constructionSite =
             mapManager.GetOrCreateHouseConstructionSite(claimedSpaceObject);
         if (constructionSite == null
-            || !constructionSite.BeginWorkStep(this, GetHouseWorkPosition(mapManager)))
+            || !constructionSite.BeginWorkStep(
+                this,
+                housePlot,
+                GetHouseWorkPosition(mapManager),
+                houseSettings.firstConstructionDurationSeconds))
         {
             Debug.LogError("Could not start the house construction site.", claimedSpaceObject);
             return;
@@ -4027,7 +4101,11 @@ public class Villager : Combatant
                 ? mapManager.GetOrCreateHouseConstructionSite(claimedSpaceObject)
                 : null;
         if (constructionSite == null
-            || !constructionSite.BeginWorkStep(this, GetHouseWorkPosition(mapManager)))
+            || !constructionSite.BeginWorkStep(
+                this,
+                housePlot,
+                GetHouseWorkPosition(mapManager),
+                houseSettings.secondConstructionDurationSeconds))
         {
             Debug.LogError("Could not resume the house construction site for stage two.", this);
         }
@@ -4088,27 +4166,749 @@ public class Villager : Combatant
             claimedSpaceObject != null
                 ? mapManager.GetOrCreateHouseConstructionSite(claimedSpaceObject)
                 : null;
-        Vector3 workPosition = GetHouseWorkPosition(mapManager);
-        if (Vector2.Distance(transform.position, workPosition) > 0.1f)
+        if (constructionSite == null)
         {
-            MoveTo(workPosition, 0.1f);
+            StopMoving();
             return false;
         }
 
-        StopMoving();
-        constructionTimer += Time.deltaTime
-            * (constructionSite != null ? constructionSite.WorkerCount : 1);
-        hammeringTimer -= Time.deltaTime;
-        if (hammeringTimer <= 0f)
-        {
-            PlayArmMotion(
-                houseSettings.hammerHitPositions.GetPositions(Person.isMale),
-                houseSettings.hammerMotionDurationSeconds);
+        int hammeringWorkerCount = constructionSite.HammeringWorkerCount;
+        constructionTimer = Mathf.Min(
+            duration,
+            constructionTimer + Time.deltaTime * hammeringWorkerCount);
+        UpdateConstructionWorkCycle(
+            constructionSite,
+            duration,
+            hammeringWorkerCount);
 
-            hammeringTimer = houseSettings.hammerPauseDurationSeconds;
+        return constructionTimer >= duration && isConstructionWorkComplete;
+    }
+
+    internal void BeginConstructionWorkCycle(
+        HouseConstructionSite site,
+        HousePlotRecord plot,
+        float durationSeconds)
+    {
+        if (site == null
+            || plot == null
+            || durationSeconds <= 0f
+            || float.IsNaN(durationSeconds)
+            || float.IsInfinity(durationSeconds))
+        {
+            Debug.LogError("Cannot begin a construction work cycle without valid site data.", this);
+            return;
         }
 
-        return constructionTimer >= duration;
+        constructionWorkSite = site;
+        constructionWorkPlot = plot;
+        constructionWorkCurrentSide = GetConstructionEntranceSide(plot);
+        constructionWorkTargetSide = constructionWorkCurrentSide;
+        constructionWorkQuarterIndex = 0;
+        constructionWorkQuarterProgressSeconds = 0f;
+        constructionWorkTargetCell = plot.entranceCell;
+        isConstructionWorkCycleActive = true;
+        isConstructionWorkMoving = false;
+        isConstructionWorkReturning = false;
+        isConstructionWorkComplete = false;
+        isConstructionWorkHammering = true;
+        hammeringTimer = 0f;
+    }
+
+    internal void EndConstructionWorkCycle(HouseConstructionSite site)
+    {
+        if (site == null || constructionWorkSite != site)
+        {
+            return;
+        }
+
+        isConstructionWorkHammering = false;
+        isConstructionWorkCycleActive = false;
+        isConstructionWorkMoving = false;
+        isConstructionWorkReturning = false;
+        isConstructionWorkComplete = false;
+        constructionWorkSite = null;
+        constructionWorkPlot = null;
+        constructionWorkQuarterIndex = 0;
+        constructionWorkQuarterProgressSeconds = 0f;
+        hammeringTimer = 0f;
+        if (handMotion != null)
+        {
+            handMotion.CancelArmHit();
+        }
+
+        StopMoving();
+    }
+
+    internal bool UpdateConstructionWorkCycle(
+        HouseConstructionSite site,
+        float durationSeconds,
+        int hammeringWorkerCount)
+    {
+        if (site == null
+            || !site.IsActive
+            || !isConstructionWorkCycleActive
+            || constructionWorkSite != site
+            || constructionWorkPlot == null)
+        {
+            return false;
+        }
+
+        if (isConstructionWorkMoving)
+        {
+            isConstructionWorkHammering = false;
+            if (!HasSettledMovement)
+            {
+                return false;
+            }
+
+            StopMoving();
+            isConstructionWorkMoving = false;
+            if (isConstructionWorkReturning)
+            {
+                isConstructionWorkReturning = false;
+                isConstructionWorkComplete = true;
+                constructionWorkCurrentSide = GetConstructionEntranceSide(constructionWorkPlot);
+                isConstructionWorkHammering = false;
+            }
+            else
+            {
+                constructionWorkCurrentSide = constructionWorkTargetSide;
+                isConstructionWorkHammering = true;
+            }
+
+            hammeringTimer = 0f;
+        }
+
+        if (!isConstructionWorkComplete)
+        {
+            isConstructionWorkHammering = true;
+            if (hammeringWorkerCount > 0)
+            {
+                constructionWorkQuarterProgressSeconds +=
+                    Time.deltaTime * hammeringWorkerCount;
+            }
+
+            if (constructionWorkQuarterProgressSeconds
+                >= durationSeconds * 0.25f)
+            {
+                BeginNextConstructionWorkPosition();
+                return false;
+            }
+        }
+
+        if (isConstructionWorkHammering)
+        {
+            hammeringTimer -= Time.deltaTime;
+            if (hammeringTimer <= 0f)
+            {
+                PlayHouseHammerMotion();
+                hammeringTimer = houseSettings.hammerPauseDurationSeconds;
+            }
+        }
+
+        return isConstructionWorkHammering;
+    }
+
+    private void BeginNextConstructionWorkPosition()
+    {
+        isConstructionWorkHammering = false;
+        if (handMotion != null)
+        {
+            handMotion.CancelArmHit();
+        }
+
+        constructionWorkQuarterProgressSeconds = 0f;
+        if (constructionWorkQuarterIndex >= 3)
+        {
+            constructionWorkQuarterIndex = 4;
+            isConstructionWorkReturning = true;
+            constructionWorkTargetSide = GetConstructionEntranceSide(constructionWorkPlot);
+            constructionWorkTargetCell = constructionWorkPlot.entranceCell;
+        }
+        else
+        {
+            constructionWorkQuarterIndex++;
+            constructionWorkTargetSide = (constructionWorkCurrentSide + 1) % 4;
+            List<Vector2Int> sideCells = GetConstructionSideCells(
+                constructionWorkPlot,
+                constructionWorkTargetSide);
+            if (sideCells.Count == 0)
+            {
+                Debug.LogError("Cannot choose a construction work position on an empty house side.", this);
+                return;
+            }
+
+            constructionWorkTargetCell =
+                sideCells[UnityEngine.Random.Range(0, sideCells.Count)];
+        }
+
+        List<Vector3> waypoints = CreateClockwiseConstructionRoute(
+            constructionWorkPlot,
+            constructionWorkCurrentSide,
+            transform.position,
+            constructionWorkTargetSide,
+            constructionWorkTargetCell);
+        isConstructionWorkMoving = true;
+        MoveDirectlyAlongPath(waypoints);
+    }
+
+    private void BeginConstructionReturn(HousePlotRecord plot)
+    {
+        if (plot == null)
+        {
+            return;
+        }
+
+        constructionReturnPlot = plot;
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            Debug.LogError("Cannot return a construction helper without an active MapManager.", this);
+            isConstructionWorkHammering = false;
+            isConstructionWorkCycleActive = false;
+            isConstructionWorkMoving = false;
+            isConstructionWorkReturning = false;
+            constructionWorkSite = null;
+            constructionWorkPlot = null;
+            constructionReturnPlot = null;
+            StopMoving();
+            return;
+        }
+
+        Vector3 returnPosition = mapManager.GetHouseEntrancePosition(plot);
+        if (Vector2.Distance(transform.position, returnPosition) <= 0.1f)
+        {
+            StopMoving();
+            constructionReturnPlot = null;
+            isConstructionWorkHammering = false;
+            isConstructionWorkCycleActive = false;
+            isConstructionWorkMoving = false;
+            isConstructionWorkReturning = false;
+            isConstructionWorkComplete = false;
+            constructionWorkSite = null;
+            constructionWorkPlot = null;
+            constructionWorkQuarterIndex = 0;
+            constructionWorkQuarterProgressSeconds = 0f;
+            return;
+        }
+
+        int currentSide = constructionWorkCurrentSide;
+        int entranceSide = GetConstructionEntranceSide(plot);
+        constructionWorkTargetSide = entranceSide;
+        constructionWorkTargetCell = plot.entranceCell;
+        isConstructionWorkMoving = true;
+        isConstructionWorkReturning = true;
+        if (handMotion != null)
+        {
+            handMotion.CancelArmHit();
+        }
+
+        List<Vector3> waypoints = CreateClockwiseConstructionRoute(
+            plot,
+            currentSide,
+            transform.position,
+            entranceSide,
+            plot.entranceCell);
+        isConstructionWorkHammering = false;
+        isConstructionWorkCycleActive = false;
+        isReturningFromConstruction = true;
+        MoveDirectlyAlongPath(waypoints);
+    }
+
+    private void UpdateConstructionReturn()
+    {
+        if (!isReturningFromConstruction || !HasSettledMovement)
+        {
+            return;
+        }
+
+        StopMoving();
+        isReturningFromConstruction = false;
+        constructionReturnPlot = null;
+        constructionWorkSite = null;
+        constructionWorkPlot = null;
+        constructionWorkQuarterIndex = 0;
+        constructionWorkQuarterProgressSeconds = 0f;
+        isConstructionWorkMoving = false;
+        isConstructionWorkReturning = false;
+        isConstructionWorkComplete = false;
+    }
+
+    private void CancelConstructionReturn()
+    {
+        if (!isReturningFromConstruction)
+        {
+            return;
+        }
+
+        isReturningFromConstruction = false;
+        constructionReturnPlot = null;
+        constructionWorkSite = null;
+        constructionWorkPlot = null;
+        isConstructionWorkMoving = false;
+        isConstructionWorkReturning = false;
+        isConstructionWorkComplete = false;
+        StopMoving();
+    }
+
+    internal void CaptureConstructionWorkCycle(GameSaveVillager savedVillager)
+    {
+        HousePlotRecord plot = constructionWorkPlot ?? constructionReturnPlot;
+        bool hasWorkState = isConstructionWorkCycleActive
+            || isReturningFromConstruction
+            || helpingConstructionSite != null;
+        if (savedVillager == null || !hasWorkState || plot == null)
+        {
+            return;
+        }
+
+        savedVillager.hasConstructionWorkCycle = true;
+        savedVillager.constructionWorkIsHelper =
+            helpingConstructionSite != null || isReturningFromConstruction;
+        savedVillager.constructionWorkHasStarted =
+            isConstructionWorkCycleActive || isReturningFromConstruction;
+        savedVillager.constructionWorkSide = constructionWorkCurrentSide;
+        savedVillager.constructionWorkTargetSide = constructionWorkTargetSide;
+        savedVillager.constructionWorkQuarterIndex = constructionWorkQuarterIndex;
+        savedVillager.constructionWorkQuarterProgressSeconds =
+            constructionWorkQuarterProgressSeconds;
+        if (!isConstructionWorkCycleActive && !isReturningFromConstruction)
+        {
+            savedVillager.constructionWorkSide = GetConstructionEntranceSide(plot);
+            savedVillager.constructionWorkTargetSide =
+                savedVillager.constructionWorkSide;
+            savedVillager.constructionWorkQuarterIndex = 0;
+            savedVillager.constructionWorkQuarterProgressSeconds = 0f;
+        }
+
+        savedVillager.constructionWorkTargetCell = new GameSaveCell
+        {
+            x = !isConstructionWorkCycleActive && !isReturningFromConstruction
+                ? plot.entranceCell.x
+                : constructionWorkTargetCell.x,
+            y = !isConstructionWorkCycleActive && !isReturningFromConstruction
+                ? plot.entranceCell.y
+                : constructionWorkTargetCell.y
+        };
+        savedVillager.constructionWorkIsMoving =
+            isConstructionWorkCycleActive && isConstructionWorkMoving
+                || isReturningFromConstruction;
+        savedVillager.constructionWorkIsReturning =
+            isConstructionWorkCycleActive && isConstructionWorkReturning
+                || isReturningFromConstruction;
+        savedVillager.constructionWorkIsComplete =
+            isConstructionWorkCycleActive && isConstructionWorkComplete;
+        savedVillager.constructionWorkPlotOrigin = new GameSaveCell
+        {
+            x = plot.originCell.x,
+            y = plot.originCell.y
+        };
+        savedVillager.constructionWorkPlotDimensions = new GameSaveCell
+        {
+            x = plot.dimensions.x,
+            y = plot.dimensions.y
+        };
+        savedVillager.constructionWorkPlotEntrance = new GameSaveCell
+        {
+            x = plot.entranceCell.x,
+            y = plot.entranceCell.y
+        };
+        savedVillager.constructionWorkPlotCenter = new GameSavePosition
+        {
+            x = plot.center.x,
+            y = plot.center.y,
+            z = plot.center.z
+        };
+    }
+
+    internal bool RestoreConstructionWorkCycle(GameSaveVillager savedVillager)
+    {
+        if (savedVillager == null
+            || !savedVillager.hasConstructionWorkCycle
+            || constructionWorkPlot == null
+            || savedVillager.constructionWorkTargetCell == null
+            || !TryParseConstructionWorkPlot(savedVillager, out HousePlotRecord savedPlot)
+            || !AreConstructionPlotsEqual(constructionWorkPlot, savedPlot))
+        {
+            Debug.LogError("Cannot restore an incomplete construction work cycle.", this);
+            return false;
+        }
+
+        constructionWorkCurrentSide = savedVillager.constructionWorkSide;
+        constructionWorkTargetSide = savedVillager.constructionWorkTargetSide;
+        constructionWorkQuarterIndex = savedVillager.constructionWorkQuarterIndex;
+        constructionWorkQuarterProgressSeconds =
+            savedVillager.constructionWorkQuarterProgressSeconds;
+        constructionWorkTargetCell = new Vector2Int(
+            savedVillager.constructionWorkTargetCell.x,
+            savedVillager.constructionWorkTargetCell.y);
+        isConstructionWorkMoving = savedVillager.constructionWorkIsMoving;
+        isConstructionWorkReturning = savedVillager.constructionWorkIsReturning;
+        isConstructionWorkComplete = savedVillager.constructionWorkIsComplete;
+        isConstructionWorkHammering =
+            !isConstructionWorkMoving && !isConstructionWorkComplete;
+        if (isConstructionWorkMoving)
+        {
+            List<Vector3> waypoints = CreateClockwiseConstructionRoute(
+                constructionWorkPlot,
+                constructionWorkCurrentSide,
+                transform.position,
+                constructionWorkTargetSide,
+                constructionWorkTargetCell);
+            MoveDirectlyAlongPath(waypoints);
+        }
+
+        return true;
+    }
+
+    private static bool AreConstructionPlotsEqual(
+        HousePlotRecord first,
+        HousePlotRecord second)
+    {
+        return first != null
+            && second != null
+            && first.originCell == second.originCell
+            && first.dimensions == second.dimensions
+            && first.entranceCell == second.entranceCell;
+    }
+
+    internal bool RestoreSavedConstructionWorkCycle(
+        GameSaveVillager savedVillager,
+        MapManager mapManager)
+    {
+        if (savedVillager == null
+            || !savedVillager.hasConstructionWorkCycle
+            || !TryParseConstructionWorkPlot(savedVillager, out HousePlotRecord plot))
+        {
+            Debug.LogError("Cannot restore a saved construction work cycle without its plot.", this);
+            return false;
+        }
+
+        constructionWorkPlot = plot;
+        constructionWorkCurrentSide = savedVillager.constructionWorkSide;
+        constructionWorkTargetSide = savedVillager.constructionWorkTargetSide;
+        constructionWorkQuarterIndex = savedVillager.constructionWorkQuarterIndex;
+        constructionWorkQuarterProgressSeconds =
+            savedVillager.constructionWorkQuarterProgressSeconds;
+        constructionWorkTargetCell = new Vector2Int(
+            savedVillager.constructionWorkTargetCell.x,
+            savedVillager.constructionWorkTargetCell.y);
+        isConstructionWorkMoving = savedVillager.constructionWorkIsMoving;
+        isConstructionWorkReturning = savedVillager.constructionWorkIsReturning;
+        isConstructionWorkComplete = savedVillager.constructionWorkIsComplete;
+        isConstructionWorkHammering =
+            !isConstructionWorkMoving && !isConstructionWorkComplete;
+
+        if (savedVillager.constructionWorkIsReturning)
+        {
+            isConstructionWorkCycleActive = false;
+            BeginConstructionReturn(plot);
+            return true;
+        }
+
+        if (!savedVillager.constructionWorkIsHelper)
+        {
+            return RestoreConstructionWorkCycle(savedVillager);
+        }
+
+        if (mapManager == null
+            || !mapManager.TryGetActiveConstructionSiteForPlot(
+                plot,
+                out HouseConstructionSite site)
+            || !site.TryJoin(this))
+        {
+            Debug.LogError("Could not reconnect a saved construction helper to its site.", this);
+            return false;
+        }
+
+        helpingConstructionSite = site;
+        constructionWorkSite = site;
+        if (!savedVillager.constructionWorkHasStarted)
+        {
+            isConstructionWorkCycleActive = false;
+            SetCurrentBehaviorDescription("Going to help build a house");
+            return true;
+        }
+
+        BeginConstructionWorkCycle(site, plot, site.StageDurationSeconds);
+        if (!RestoreConstructionWorkCycle(savedVillager))
+        {
+            site.Leave(this);
+            helpingConstructionSite = null;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryParseConstructionWorkPlot(
+        GameSaveVillager savedVillager,
+        out HousePlotRecord plot)
+    {
+        plot = null;
+        if (savedVillager == null
+            || savedVillager.constructionWorkPlotOrigin == null
+            || savedVillager.constructionWorkPlotDimensions == null
+            || savedVillager.constructionWorkPlotEntrance == null
+            || savedVillager.constructionWorkPlotCenter == null
+            || savedVillager.constructionWorkPlotDimensions.x <= 0
+            || savedVillager.constructionWorkPlotDimensions.y <= 0)
+        {
+            return false;
+        }
+
+        if (!TryParseSavePosition(savedVillager.constructionWorkPlotCenter, out Vector3 center))
+        {
+            return false;
+        }
+
+        plot = new HousePlotRecord
+        {
+            originCell = new Vector2Int(
+                savedVillager.constructionWorkPlotOrigin.x,
+                savedVillager.constructionWorkPlotOrigin.y),
+            dimensions = new Vector2Int(
+                savedVillager.constructionWorkPlotDimensions.x,
+                savedVillager.constructionWorkPlotDimensions.y),
+            entranceCell = new Vector2Int(
+                savedVillager.constructionWorkPlotEntrance.x,
+                savedVillager.constructionWorkPlotEntrance.y),
+            center = center
+        };
+        return true;
+    }
+
+    private static int GetConstructionEntranceSide(HousePlotRecord plot)
+    {
+        Vector2Int cell = plot.entranceCell;
+        int minimumX = plot.originCell.x;
+        int maximumX = minimumX + plot.dimensions.x - 1;
+        int minimumY = plot.originCell.y;
+        int maximumY = minimumY + plot.dimensions.y - 1;
+
+        if (cell.x >= minimumX && cell.x <= maximumX)
+        {
+            if (cell.y > maximumY)
+            {
+                return 0;
+            }
+
+            if (cell.y < minimumY)
+            {
+                return 2;
+            }
+        }
+
+        if (cell.y >= minimumY && cell.y <= maximumY)
+        {
+            if (cell.x > maximumX)
+            {
+                return 1;
+            }
+
+            if (cell.x < minimumX)
+            {
+                return 3;
+            }
+        }
+
+        if (cell.x < minimumX && cell.y < minimumY)
+        {
+            return 3;
+        }
+
+        if (cell.x < minimumX && cell.y > maximumY)
+        {
+            return 0;
+        }
+
+        if (cell.x > maximumX && cell.y > maximumY)
+        {
+            return 1;
+        }
+
+        return 2;
+    }
+
+    private static List<Vector2Int> GetConstructionSideCells(
+        HousePlotRecord plot,
+        int side)
+    {
+        List<Vector2Int> sideCells = new List<Vector2Int>();
+        switch (side)
+        {
+            case 0:
+                for (int x = plot.originCell.x; x < plot.originCell.x + plot.dimensions.x; x++)
+                {
+                    sideCells.Add(new Vector2Int(x, plot.originCell.y + plot.dimensions.y));
+                }
+
+                break;
+            case 1:
+                for (int y = plot.originCell.y + plot.dimensions.y - 1;
+                    y >= plot.originCell.y;
+                    y--)
+                {
+                    sideCells.Add(new Vector2Int(plot.originCell.x + plot.dimensions.x, y));
+                }
+
+                break;
+            case 2:
+                for (int x = plot.originCell.x + plot.dimensions.x - 1;
+                    x >= plot.originCell.x;
+                    x--)
+                {
+                    sideCells.Add(new Vector2Int(x, plot.originCell.y - 1));
+                }
+
+                break;
+            case 3:
+                for (int y = plot.originCell.y; y < plot.originCell.y + plot.dimensions.y; y++)
+                {
+                    sideCells.Add(new Vector2Int(plot.originCell.x - 1, y));
+                }
+
+                break;
+        }
+
+        return sideCells;
+    }
+
+    private static List<Vector3> CreateClockwiseConstructionRoute(
+        HousePlotRecord plot,
+        int startSide,
+        Vector3 startPosition,
+        int targetSide,
+        Vector2Int targetCell)
+    {
+        List<Vector3> waypoints = new List<Vector3>();
+        Vector2Int currentCell = GetConstructionCellAtPosition(plot, startPosition);
+        List<Vector2Int> targetSideCells = GetConstructionSideCells(plot, targetSide);
+        if (targetSideCells.Contains(currentCell))
+        {
+            startSide = targetSide;
+        }
+
+        List<Vector2Int> startingSideCells =
+            GetConstructionSideCells(plot, startSide);
+        int startIndex = startingSideCells.IndexOf(currentCell);
+        if (startIndex < 0)
+        {
+            startIndex = -1;
+        }
+
+        int targetIndexOnStartSide = startingSideCells.IndexOf(targetCell);
+        if (startSide == targetSide
+            && startIndex >= 0
+            && targetIndexOnStartSide >= startIndex)
+        {
+            for (int index = startIndex + 1; index <= targetIndexOnStartSide; index++)
+            {
+                waypoints.Add(GetConstructionCellPosition(plot, startingSideCells[index]));
+            }
+
+            return waypoints;
+        }
+
+        for (int index = startIndex + 1; index < startingSideCells.Count; index++)
+        {
+            waypoints.Add(GetConstructionCellPosition(plot, startingSideCells[index]));
+        }
+
+        waypoints.Add(GetConstructionCellPosition(
+            plot,
+            GetConstructionCornerCell(plot, startSide)));
+        int currentSide = (startSide + 1) % 4;
+        for (int sideCount = 0; sideCount < 4; sideCount++)
+        {
+            List<Vector2Int> sideCells = GetConstructionSideCells(plot, currentSide);
+            if (currentSide == targetSide)
+            {
+                int targetIndex = sideCells.IndexOf(targetCell);
+                if (targetIndex < 0)
+                {
+                    if (sideCells.Count > 0)
+                    {
+                        waypoints.Add(GetConstructionCellPosition(plot, sideCells[0]));
+                    }
+
+                    waypoints.Add(GetConstructionCellPosition(plot, targetCell));
+                    return waypoints;
+                }
+
+                for (int index = 0; index <= targetIndex; index++)
+                {
+                    waypoints.Add(GetConstructionCellPosition(plot, sideCells[index]));
+                }
+
+                return waypoints;
+            }
+
+            foreach (Vector2Int cell in sideCells)
+            {
+                waypoints.Add(GetConstructionCellPosition(plot, cell));
+            }
+
+            waypoints.Add(GetConstructionCellPosition(
+                plot,
+                GetConstructionCornerCell(plot, currentSide)));
+            currentSide = (currentSide + 1) % 4;
+        }
+
+        return waypoints;
+    }
+
+    private static Vector2Int GetConstructionCornerCell(HousePlotRecord plot, int side)
+    {
+        int minimumX = plot.originCell.x;
+        int maximumX = minimumX + plot.dimensions.x - 1;
+        int minimumY = plot.originCell.y;
+        int maximumY = minimumY + plot.dimensions.y - 1;
+        switch (side)
+        {
+            case 0:
+                return new Vector2Int(maximumX + 1, maximumY + 1);
+            case 1:
+                return new Vector2Int(maximumX + 1, minimumY - 1);
+            case 2:
+                return new Vector2Int(minimumX - 1, minimumY - 1);
+            default:
+                return new Vector2Int(minimumX - 1, maximumY + 1);
+        }
+    }
+
+    private static Vector2Int GetConstructionCellAtPosition(
+        HousePlotRecord plot,
+        Vector3 position)
+    {
+        MapManager mapManager = MapManager.Instance;
+        float gridCellSize = mapManager != null ? mapManager.GridCellSize : 0f;
+        if (gridCellSize <= 0f)
+        {
+            return plot.entranceCell;
+        }
+
+        float originCenterX = plot.center.x
+            - (plot.dimensions.x - 1) * gridCellSize * 0.5f;
+        float originCenterY = plot.center.y
+            - (plot.dimensions.y - 1) * gridCellSize * 0.5f;
+        return new Vector2Int(
+            plot.originCell.x + Mathf.RoundToInt((position.x - originCenterX) / gridCellSize),
+            plot.originCell.y + Mathf.RoundToInt((position.y - originCenterY) / gridCellSize));
+    }
+
+    private static Vector3 GetConstructionCellPosition(
+        HousePlotRecord plot,
+        Vector2Int cell)
+    {
+        MapManager mapManager = MapManager.Instance;
+        float gridCellSize = mapManager != null ? mapManager.GridCellSize : 0f;
+        Vector3 position = plot.center + new Vector3(
+            (cell.x - plot.originCell.x - (plot.dimensions.x - 1) * 0.5f) * gridCellSize,
+            (cell.y - plot.originCell.y - (plot.dimensions.y - 1) * 0.5f) * gridCellSize,
+            0f);
+        position.z = plot.center.z;
+        return position;
     }
 
     private bool HasHouseResources()

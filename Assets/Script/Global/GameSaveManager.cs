@@ -43,6 +43,21 @@ public class GameSaveVillager
     public string housingState;
     public float constructionProgressSeconds;
     public float constructionHammerTimer;
+    public bool hasConstructionWorkCycle;
+    public bool constructionWorkIsHelper;
+    public bool constructionWorkHasStarted;
+    public int constructionWorkSide;
+    public int constructionWorkTargetSide;
+    public int constructionWorkQuarterIndex;
+    public float constructionWorkQuarterProgressSeconds;
+    public GameSaveCell constructionWorkTargetCell;
+    public GameSaveCell constructionWorkPlotOrigin;
+    public GameSaveCell constructionWorkPlotDimensions;
+    public GameSaveCell constructionWorkPlotEntrance;
+    public GameSavePosition constructionWorkPlotCenter;
+    public bool constructionWorkIsMoving;
+    public bool constructionWorkIsReturning;
+    public bool constructionWorkIsComplete;
     public string jobType;
     public GameSaveAmount[] jobInputStock;
     public string haulerLastTaskType;
@@ -232,7 +247,7 @@ public class GameSaveCell
 
 public static class GameSaveManager
 {
-    private const int CurrentSaveVersion = 12;
+    private const int CurrentSaveVersion = 13;
     private const string SaveDirectoryName = "Saves";
     public const string DefaultSlotName = "default";
 
@@ -952,14 +967,7 @@ public static class GameSaveManager
             bool registered = isUnderConstruction
                 ? mapManager.TryRegisterSavedHouseInProgress(villager, plot, houseObject)
                 : mapManager.TryRegisterSavedHouse(villager, plot, houseObject);
-            if (!registered
-                || !villager.RestoreHome(
-                    plot,
-                    houseObject,
-                    housingState,
-                    savedVillager.constructionProgressSeconds,
-                    savedVillager.constructionHammerTimer,
-                    definition))
+            if (!registered)
             {
                 return false;
             }
@@ -973,11 +981,27 @@ public static class GameSaveManager
                 if (site == null
                     || !site.BeginWorkStep(
                         villager,
-                        mapManager.GetHouseEntrancePosition(plot)))
+                        plot,
+                        mapManager.GetHouseEntrancePosition(plot),
+                        housingState == VillagerHousingState.BuildingHouseStageOne
+                            ? GameData.Instance.houseSettings.firstConstructionDurationSeconds
+                            : GameData.Instance.houseSettings.secondConstructionDurationSeconds))
                 {
                     Debug.LogError("Could not resume the saved house construction work step.", houseObject);
                     return false;
                 }
+            }
+
+            if (!villager.RestoreHome(
+                    plot,
+                    houseObject,
+                    housingState,
+                    savedVillager.constructionProgressSeconds,
+                    savedVillager.constructionHammerTimer,
+                    definition,
+                    savedVillager))
+            {
+                return false;
             }
         }
 
@@ -1000,6 +1024,28 @@ public static class GameSaveManager
                     mapManager))
             {
                 Debug.LogError("Could not restore a saved villager job workplace.");
+                return false;
+            }
+        }
+
+        for (int index = 0; index < snapshot.villagers.Length; index++)
+        {
+            GameSaveVillager savedVillager = snapshot.villagers[index];
+            if (savedVillager == null
+                || !savedVillager.hasConstructionWorkCycle
+                || !savedVillager.constructionWorkIsHelper)
+            {
+                continue;
+            }
+
+            if (index >= player.Villagers.Count
+                || player.Villagers[index] == null
+                || player.Villagers[index].Villager == null
+                || !player.Villagers[index].Villager.RestoreSavedConstructionWorkCycle(
+                    savedVillager,
+                    mapManager))
+            {
+                Debug.LogError("Could not restore a saved construction helper.");
                 return false;
             }
         }
@@ -1487,6 +1533,7 @@ public static class GameSaveManager
             }
         }
 
+        villager.CaptureConstructionWorkCycle(savedVillager);
         villager.CaptureJobProductionProgress(savedVillager);
         return savedVillager;
     }
@@ -2178,6 +2225,8 @@ public static class GameSaveManager
                 || !gameData.CanAssignJob(jobType, out _)
                 || !Enum.TryParse(villager.housingState, out VillagerHousingState housingState)
                 || !Enum.IsDefined(typeof(VillagerHousingState), housingState)
+                || (villager.hasConstructionWorkCycle
+                    && !IsValidSavedConstructionWorkCycle(villager))
                 || (!string.IsNullOrEmpty(villager.equippedItem)
                     && (!Enum.TryParse(villager.equippedItem, out VillagerItemType equippedItem)
                         || !Enum.IsDefined(typeof(VillagerItemType), equippedItem))))
@@ -2566,10 +2615,79 @@ public static class GameSaveManager
             : housingState == VillagerHousingState.HouseConstructionBreak
                 ? GameData.Instance.houseSettings.constructionBreakDurationSeconds
                 : GameData.Instance.houseSettings.secondConstructionDurationSeconds;
+        bool requiresWorkCycle =
+            housingState == VillagerHousingState.BuildingHouseStageOne
+            || housingState == VillagerHousingState.BuildingHouseStageTwo;
         return IsFiniteNonnegative(duration)
             && IsFiniteNonnegative(savedVillager.constructionProgressSeconds)
             && savedVillager.constructionProgressSeconds <= duration
-            && IsFiniteNonnegative(savedVillager.constructionHammerTimer);
+            && IsFiniteNonnegative(savedVillager.constructionHammerTimer)
+            && (!requiresWorkCycle
+                || (savedVillager.hasConstructionWorkCycle
+                    && !savedVillager.constructionWorkIsHelper
+                    && IsValidSavedConstructionWorkCycle(savedVillager)));
+    }
+
+    private static bool IsValidSavedConstructionWorkCycle(GameSaveVillager villager)
+    {
+        if (villager == null
+            || !villager.hasConstructionWorkCycle
+            || villager.constructionWorkPlotOrigin == null
+            || villager.constructionWorkPlotDimensions == null
+            || villager.constructionWorkPlotEntrance == null
+            || !IsValidPosition(villager.constructionWorkPlotCenter)
+            || villager.constructionWorkTargetCell == null
+            || villager.constructionWorkPlotDimensions.x <= 0
+            || villager.constructionWorkPlotDimensions.y <= 0
+            || villager.constructionWorkSide < 0
+            || villager.constructionWorkSide > 3
+            || villager.constructionWorkTargetSide < 0
+            || villager.constructionWorkTargetSide > 3
+            || villager.constructionWorkQuarterIndex < 0
+            || villager.constructionWorkQuarterIndex > 4
+            || !IsFiniteNonnegative(
+                villager.constructionWorkQuarterProgressSeconds))
+        {
+            return false;
+        }
+
+        if (!villager.constructionWorkHasStarted)
+        {
+            return villager.constructionWorkIsHelper
+                && !villager.constructionWorkIsMoving
+                && !villager.constructionWorkIsReturning
+                && !villager.constructionWorkIsComplete
+                && villager.constructionWorkQuarterIndex == 0
+                && villager.constructionWorkQuarterProgressSeconds == 0f;
+        }
+
+        if (villager.constructionWorkIsReturning)
+        {
+            return villager.constructionWorkIsMoving
+                && !villager.constructionWorkIsComplete
+                && villager.constructionWorkTargetCell.x
+                    == villager.constructionWorkPlotEntrance.x
+                && villager.constructionWorkTargetCell.y
+                    == villager.constructionWorkPlotEntrance.y;
+        }
+
+        if (villager.constructionWorkIsComplete)
+        {
+            return !villager.constructionWorkIsMoving
+                && villager.constructionWorkQuarterIndex == 4;
+        }
+
+        if (villager.constructionWorkQuarterIndex == 4
+            && !villager.constructionWorkIsMoving)
+        {
+            return false;
+        }
+
+        float maximumQuarterDuration = Mathf.Max(
+            GameData.Instance.houseSettings.firstConstructionDurationSeconds,
+            GameData.Instance.houseSettings.secondConstructionDurationSeconds) * 0.25f;
+        return villager.constructionWorkQuarterIndex < 4
+            && villager.constructionWorkQuarterProgressSeconds <= maximumQuarterDuration;
     }
 
     private static bool IsValidSavedWorkplace(
@@ -2635,6 +2753,18 @@ public static class GameSaveManager
             || !Enum.IsDefined(typeof(VillagerJobController.WorkplaceStage), stage)
             || !IsFiniteNonnegative(villager.jobWorkplaceConstructionProgressSeconds)
             || !IsFiniteNonnegative(villager.jobWorkplaceHammeringTimer))
+        {
+            return false;
+        }
+
+        bool requiresWorkCycle =
+            stage == VillagerJobController.WorkplaceStage.BuildingHouseStageOne
+            || stage == VillagerJobController.WorkplaceStage.BuildingHouseStageTwo
+            || stage == VillagerJobController.WorkplaceStage.RenovatingAnnex;
+        if (requiresWorkCycle
+            && (!villager.hasConstructionWorkCycle
+                || villager.constructionWorkIsHelper
+                || !IsValidSavedConstructionWorkCycle(villager)))
         {
             return false;
         }

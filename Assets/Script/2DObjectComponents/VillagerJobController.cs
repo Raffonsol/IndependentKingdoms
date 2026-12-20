@@ -606,7 +606,7 @@ public class VillagerJobController : MonoBehaviour
             case WorkplaceStage.BuildingHouseStageOne:
                 duration = houseSettings.firstConstructionDurationSeconds;
                 behavior = VillagerBehaviorMode.Building;
-                BeginConstructionWorkStep();
+                BeginConstructionWorkStep(duration);
                 break;
             case WorkplaceStage.HouseConstructionBreak:
                 duration = houseSettings.constructionBreakDurationSeconds;
@@ -614,16 +614,24 @@ public class VillagerJobController : MonoBehaviour
             case WorkplaceStage.BuildingHouseStageTwo:
                 duration = houseSettings.secondConstructionDurationSeconds;
                 behavior = VillagerBehaviorMode.Building;
-                BeginConstructionWorkStep();
+                BeginConstructionWorkStep(duration);
                 break;
             case WorkplaceStage.RenovatingAnnex:
                 duration = houseSettings.secondConstructionDurationSeconds;
                 behavior = VillagerBehaviorMode.Building;
-                BeginConstructionWorkStep();
+                BeginConstructionWorkStep(duration);
                 break;
             case WorkplaceStage.GatheringMaterials:
                 villager.StopForagingMovement();
                 break;
+        }
+
+        if ((restoredStage == WorkplaceStage.BuildingHouseStageOne
+                || restoredStage == WorkplaceStage.BuildingHouseStageTwo
+                || restoredStage == WorkplaceStage.RenovatingAnnex)
+            && !villager.RestoreConstructionWorkCycle(savedState))
+        {
+            return false;
         }
 
         if (duration > 0f)
@@ -2126,7 +2134,7 @@ public class VillagerJobController : MonoBehaviour
                     workplaceStage = WorkplaceStage.BuildingHouseStageTwo;
                     workplaceConstructionTimer = 0f;
                     workplaceHammeringTimer = 0f;
-                    BeginConstructionWorkStep();
+                    BeginConstructionWorkStep(houseSettings.secondConstructionDurationSeconds);
                     villager.SetJobBehavior(
                         GetHomeAwareConstructionBehavior(VillagerBehaviorMode.Building),
                         houseSettings.secondConstructionDurationSeconds);
@@ -2337,7 +2345,7 @@ public class VillagerJobController : MonoBehaviour
             workplaceHouseDefinition.sortingAnchorOffset,
             false);
         mapManager.NotifyWorkplaceConstructionStarted(villager);
-        BeginConstructionWorkStep();
+        BeginConstructionWorkStep(houseSettings.firstConstructionDurationSeconds);
         workplaceStage = WorkplaceStage.BuildingHouseStageOne;
         workplaceConstructionTimer = 0f;
         workplaceHammeringTimer = 0f;
@@ -2401,7 +2409,7 @@ public class VillagerJobController : MonoBehaviour
 
     private void StartWorkplaceAnnexRenovation()
     {
-        BeginConstructionWorkStep();
+        BeginConstructionWorkStep(houseSettings.secondConstructionDurationSeconds);
         HouseVisual houseVisual = workplaceHouse.GetComponent<HouseVisual>();
         houseVisual.ShowRenovationProgress(
             houseBuildStageTwoSprites,
@@ -2438,23 +2446,23 @@ public class VillagerJobController : MonoBehaviour
 
     private bool UpdateWorkplaceConstructionStage(float duration)
     {
-        MapManager mapManager = MapManager.Instance;
-        if (!villager.MoveToHouseWorkPosition(mapManager, workplacePlot))
+        HouseConstructionSite constructionSite = GetConstructionSite();
+        if (constructionSite == null)
         {
             return false;
         }
 
-        HouseConstructionSite constructionSite = GetConstructionSite();
-        workplaceConstructionTimer += Time.deltaTime
-            * (constructionSite != null ? constructionSite.WorkerCount : 1);
-        workplaceHammeringTimer -= Time.deltaTime;
-        if (workplaceHammeringTimer <= 0f)
-        {
-            villager.PlayHouseHammerMotion();
-            workplaceHammeringTimer = houseSettings.hammerPauseDurationSeconds;
-        }
+        int hammeringWorkerCount = constructionSite.HammeringWorkerCount;
+        workplaceConstructionTimer = Mathf.Min(
+            duration,
+            workplaceConstructionTimer + Time.deltaTime * hammeringWorkerCount);
+        villager.UpdateConstructionWorkCycle(
+            constructionSite,
+            duration,
+            hammeringWorkerCount);
 
-        return workplaceConstructionTimer >= duration;
+        return workplaceConstructionTimer >= duration
+            && villager.IsConstructionWorkComplete;
     }
 
     private ResourceCost FindMissingCost(ResourceCost[] costs)
@@ -2575,7 +2583,7 @@ public class VillagerJobController : MonoBehaviour
             : null;
     }
 
-    private void BeginConstructionWorkStep()
+    private void BeginConstructionWorkStep(float durationSeconds)
     {
         MapManager mapManager = MapManager.Instance;
         HouseConstructionSite constructionSite = mapManager != null && workplaceHouse != null
@@ -2589,7 +2597,9 @@ public class VillagerJobController : MonoBehaviour
 
         if (!constructionSite.BeginWorkStep(
                 villager,
-                mapManager.GetHouseEntrancePosition(workplacePlot)))
+                workplacePlot,
+                mapManager.GetHouseEntrancePosition(workplacePlot),
+                durationSeconds))
         {
             Debug.LogError("Could not begin the workplace construction work step.", this);
         }
