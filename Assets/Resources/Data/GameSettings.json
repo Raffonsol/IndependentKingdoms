@@ -52,7 +52,10 @@
         "roadEndpointKeyPointClearance": 9,
         "manaCostPerKeyPoint": 1,
         "stuckMovementTimeoutSeconds": 2,
-        "movingDestinationReplanThresholdCells": 0.5
+        "movingDestinationReplanThresholdCells": 0.5,
+        "pathfindingRequestIntervalSeconds": 0.5,
+        "targetPathSearchCandidateLimit": 4,
+        "targetPathDetourRatio": 1.6
     },
     "playerSettings": {
         "initialVillagerCount": 8,
@@ -161,6 +164,8 @@
         "fatigueIncreasePerSecond": 0.1,
         "fatigueRecoveryPerSecond": 2,
         "healthRecoveryPerSecond": 2,
+        "lowHealthRestHealthThreshold": 50,
+        "lowHealthRestOperationPriority": 1000,
         "homelessIdleFatigueRecoveryPerSecond": 0.25,
         "homeRestStartFatigueThreshold": 70,
         "homeRestFatigueThreshold": 40,

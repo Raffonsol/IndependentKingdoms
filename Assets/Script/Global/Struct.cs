@@ -464,6 +464,9 @@ public class MapSettings
     public int manaCostPerKeyPoint = 1;
     public float stuckMovementTimeoutSeconds = 2f;
     public float movingDestinationReplanThresholdCells = 0.5f;
+    public float pathfindingRequestIntervalSeconds = 2f;
+    public int targetPathSearchCandidateLimit = 4;
+    public float targetPathDetourRatio = 1.6f;
 }
 
 [Serializable]
@@ -660,6 +663,8 @@ public class VillagerSettings
     public float fatigueIncreasePerSecond = 1f;
     public float fatigueRecoveryPerSecond = 2f;
     public float healthRecoveryPerSecond = 2f;
+    public float lowHealthRestHealthThreshold = 50f;
+    public float lowHealthRestOperationPriority = 1000f;
     public float homelessIdleFatigueRecoveryPerSecond = 0.25f;
     public float homeRestStartFatigueThreshold = 70f;
     public float homeRestFatigueThreshold = 40f;

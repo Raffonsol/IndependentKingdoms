@@ -28,6 +28,7 @@ public class Mover : MonoBehaviour
     private int pathfindingRevision = -1;
     private bool pathCompleted;
     private bool hasPathRequest;
+    private bool isWaitingForPathfinding;
     private bool isFollowingDirectPath;
     private bool loggedMissingMapManagerForPathfinding;
     private bool loggedMissingRecoveryCell;
@@ -76,6 +77,11 @@ public class Mover : MonoBehaviour
         get { return true; }
     }
 
+    internal bool PrioritizesRoadPaths
+    {
+        get { return PrioritizeRoadPaths; }
+    }
+
     protected virtual bool CanUseRoadMovementSpeedBonus
     {
         get { return true; }
@@ -83,7 +89,28 @@ public class Mover : MonoBehaviour
 
     protected bool HasFailedPathRequest
     {
-        get { return hasPathRequest && !pathCompleted && pathWaypoints.Count == 0; }
+        get
+        {
+            return hasPathRequest
+                && !pathCompleted
+                && !isWaitingForPathfinding
+                && pathWaypoints.Count == 0;
+        }
+    }
+
+    protected bool IsWaitingForPathfinding
+    {
+        get { return isWaitingForPathfinding; }
+    }
+
+    protected bool HasEstablishedPath
+    {
+        get
+        {
+            return hasPathRequest
+                && !pathCompleted
+                && nextWaypointIndex < pathWaypoints.Count;
+        }
     }
 
     protected bool HasPathRequest
@@ -288,9 +315,9 @@ public class Mover : MonoBehaviour
             return;
         }
 
-        pathfindingRevision = mapManager.PathfindingRevision;
         pathCompleted = false;
-        RebuildPath(mapManager);
+        hasPathRequest = false;
+        MoveTo(requestedDestination, requestedArrivalDistance);
     }
 
     private void ResetMovementProgressTracking()
@@ -424,16 +451,35 @@ public class Mover : MonoBehaviour
     /// <summary>Sets the movement heading in degrees, where 0 points right and 90 points up.</summary>
     public void Move(float direction)
     {
-        float radians = direction * Mathf.Deg2Rad;
-        Vector2 heading = new Vector2(Mathf.Cos(radians), Mathf.Sin(radians));
+        TryMoveInDirection(direction);
+    }
+
+    protected bool MoveRandomly()
+    {
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            if (TryMoveInDirection(UnityEngine.Random.Range(0f, 360f)))
+            {
+                return true;
+            }
+        }
+
+        StopMoving();
+        return false;
+    }
+
+    private bool TryMoveInDirection(float direction)
+    {
         MapManager mapManager = MapManager.Instance;
         if (mapManager == null || mapManager.GridCellSize <= 0f)
         {
             LogMissingMapManager();
             StopMoving();
-            return;
+            return false;
         }
 
+        float radians = direction * Mathf.Deg2Rad;
+        Vector2 heading = new Vector2(Mathf.Cos(radians), Mathf.Sin(radians));
         float travelDistance = Mathf.Max(
             mapManager.GridCellSize,
             movementSpeed * Mathf.Max(1f, movementDurationRange.y));
@@ -443,13 +489,39 @@ public class Mover : MonoBehaviour
         float mapInset = mapManager.GridCellSize * 0.5f;
         destination.x = Mathf.Clamp(destination.x, mapMinimum.x + mapInset, mapMaximum.x - mapInset);
         destination.y = Mathf.Clamp(destination.y, mapMinimum.y + mapInset, mapMaximum.y - mapInset);
-        if (PrioritizeRoadPaths
-            && mapManager.TryGetClosestRoadCellPosition(destination, out Vector3 roadDestination))
+
+        Vector3 worldDestination = new Vector3(
+            destination.x,
+            destination.y,
+            transform.position.z);
+        if (Vector2.Distance(transform.position, worldDestination) <= Mathf.Epsilon
+            || !IsDirectMovementPathClear(mapManager, worldDestination))
         {
-            destination = roadDestination;
+            return false;
         }
 
-        MoveTo(new Vector3(destination.x, destination.y, transform.position.z));
+        MoveDirectlyAlongPath(new List<Vector3> { worldDestination });
+        return true;
+    }
+
+    private bool IsDirectMovementPathClear(
+        MapManager mapManager,
+        Vector3 destination)
+    {
+        float gridCellSize = mapManager.GridCellSize;
+        float distance = Vector2.Distance(transform.position, destination);
+        int sampleCount = Mathf.Max(1, Mathf.CeilToInt(distance / (gridCellSize * 0.25f)));
+        for (int sampleIndex = 1; sampleIndex <= sampleCount; sampleIndex++)
+        {
+            float progress = (float)sampleIndex / sampleCount;
+            Vector3 samplePosition = Vector3.Lerp(transform.position, destination, progress);
+            if (!mapManager.IsPositionAvailableForMovement(samplePosition))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     protected void UpdateFacingFromDirection(Vector2 direction)
@@ -473,7 +545,14 @@ public class Mover : MonoBehaviour
 
     protected void StopMoving()
     {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager != null)
+        {
+            mapManager.CancelPathfindingRequest(this, "movement-route");
+        }
+
         hasPathRequest = false;
+        isWaitingForPathfinding = false;
         isFollowingDirectPath = false;
         pathWaypoints.Clear();
         nextWaypointIndex = 0;
@@ -502,6 +581,67 @@ public class Mover : MonoBehaviour
     protected void MoveTo(Vector3 targetPosition, float arrivalDistance)
     {
         MoveTo(targetPosition, arrivalDistance, 0f);
+    }
+
+    protected void MoveToPrecomputedPath(MapManager.PathResult path)
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (path == null)
+        {
+            Debug.LogError("Cannot follow a missing precomputed path.", this);
+            return;
+        }
+
+        if (mapManager == null)
+        {
+            LogMissingMapManager();
+            StopMoving();
+            return;
+        }
+
+        Vector2Int destinationCell =
+            WorldPositionToGridCell(path.Destination, mapManager.GridCellSize);
+        bool matchesCurrentRequest = hasPathRequest
+            && requestedDestinationCell == destinationCell
+            && Mathf.Approximately(requestedArrivalDistance, path.ArrivalDistance)
+            && requestedRoadPriority == path.PrioritizeRoads
+            && pathfindingRevision == mapManager.PathfindingRevision;
+        if (matchesCurrentRequest && !DoesPathNeedRebuild(mapManager))
+        {
+            return;
+        }
+
+        bool routeIsCurrent = path.PathfindingRevision == mapManager.PathfindingRevision
+            && path.PrioritizeRoads == PrioritizeRoadPaths
+            && WorldPositionToGridCell(path.StartPosition, mapManager.GridCellSize)
+                == WorldPositionToGridCell(transform.position, mapManager.GridCellSize);
+        if (!routeIsCurrent)
+        {
+            MoveTo(path.Destination, path.ArrivalDistance);
+            return;
+        }
+
+        requestedDestination = path.Destination;
+        requestedDestinationCell = destinationCell;
+        requestedArrivalDistance = path.ArrivalDistance;
+        requestedRoadPriority = path.PrioritizeRoads;
+        pathfindingRevision = path.PathfindingRevision;
+        hasPathRequest = true;
+        isWaitingForPathfinding = false;
+        mapManager.CancelPathfindingRequest(this, "movement-route");
+        isFollowingDirectPath = false;
+        pathCompleted = false;
+        pathWaypoints.Clear();
+        pathWaypoints.AddRange(path.Waypoints);
+        nextWaypointIndex = 0;
+        if (pathWaypoints.Count == 0)
+        {
+            movementDirection = Vector2.zero;
+            pathCompleted = true;
+            return;
+        }
+
+        UpdateFacingFromDirection(pathWaypoints[0] - transform.position);
     }
 
     protected void MoveToMovingTarget(Vector3 targetPosition, float arrivalDistance)
@@ -577,40 +717,70 @@ public class Mover : MonoBehaviour
             return;
         }
 
+        if (pathInvalidated || !HasEstablishedPath)
+        {
+            pathWaypoints.Clear();
+            nextWaypointIndex = 0;
+            movementDirection = Vector2.zero;
+        }
+
         requestedDestination = targetPosition;
         requestedDestinationCell = destinationCell;
         requestedArrivalDistance = arrivalDistance;
         requestedRoadPriority = prioritizeRoads;
-        pathfindingRevision = mapManager.PathfindingRevision;
         hasPathRequest = true;
         pathCompleted = false;
-        RebuildPath(mapManager);
+        isWaitingForPathfinding = true;
+        mapManager.EnqueuePathfindingRequest(
+            this,
+            "movement-route",
+            () => RebuildPath(mapManager));
     }
 
     private void RebuildPath(MapManager mapManager)
     {
-        pathWaypoints.Clear();
-        nextWaypointIndex = 0;
+        if (mapManager == null
+            || !isActiveAndEnabled
+            || !hasPathRequest)
+        {
+            isWaitingForPathfinding = false;
+            return;
+        }
 
+        isWaitingForPathfinding = false;
         if (!mapManager.TryFindPath(
                 transform.position,
                 requestedDestination,
                 requestedArrivalDistance,
-                out List<Vector3> waypoints,
+                out MapManager.PathResult path,
                 PrioritizeRoadPaths))
         {
-            movementDirection = Vector2.zero;
+            if (!HasEstablishedPath)
+            {
+                pathWaypoints.Clear();
+                nextWaypointIndex = 0;
+                movementDirection = Vector2.zero;
+            }
+
+            pathfindingRevision = mapManager.PathfindingRevision;
             return;
         }
 
-        pathWaypoints.AddRange(waypoints);
-        if (pathWaypoints.Count == 0)
+        if (path == null || path.Waypoints == null)
         {
             movementDirection = Vector2.zero;
             return;
         }
 
-        UpdateFacingFromDirection(pathWaypoints[0] - transform.position);
+        pathfindingRevision = path.PathfindingRevision;
+        pathWaypoints.Clear();
+        pathWaypoints.AddRange(path.Waypoints);
+        nextWaypointIndex = 0;
+        pathCompleted = pathWaypoints.Count == 0;
+        if (!pathCompleted)
+        {
+            UpdateFacingFromDirection(pathWaypoints[0] - transform.position);
+        }
     }
 
     protected void SetAnnexWorkHousePlotException(HousePlotRecord housePlot)
@@ -642,8 +812,8 @@ public class Mover : MonoBehaviour
             return;
         }
 
-        pathfindingRevision = mapManager.PathfindingRevision;
-        RebuildPath(mapManager);
+        hasPathRequest = false;
+        MoveTo(requestedDestination, requestedArrivalDistance);
     }
 
     private void FollowPath(float deltaTime)
@@ -659,10 +829,13 @@ public class Mover : MonoBehaviour
             && mapManager != null
             && pathfindingRevision != mapManager.PathfindingRevision)
         {
-            pathfindingRevision = mapManager.PathfindingRevision;
             if (DoesPathNeedRebuild(mapManager))
             {
-                RebuildPath(mapManager);
+                MoveTo(requestedDestination, requestedArrivalDistance);
+            }
+            else
+            {
+                pathfindingRevision = mapManager.PathfindingRevision;
             }
         }
 

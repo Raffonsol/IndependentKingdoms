@@ -559,6 +559,12 @@ public class UIManager : MonoBehaviour
             return;
         }
 
+        if (Input.GetMouseButtonDown(1) && IsSkillWorldInteractionActive())
+        {
+            CancelSkillWorldInteractions(null);
+            return;
+        }
+
         if (!Input.GetMouseButtonDown(0)
             || (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
             || (MapManager.Instance != null && MapManager.Instance.IsWorldInteractionActive)

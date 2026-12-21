@@ -6,6 +6,35 @@ using UnityEngine.EventSystems;
 
 public class MapManager : MonoBehaviour
 {
+    public sealed class PathResult
+    {
+        public Vector3 StartPosition { get; private set; }
+        public Vector3 Destination { get; private set; }
+        public float ArrivalDistance { get; private set; }
+        public bool PrioritizeRoads { get; private set; }
+        public int PathfindingRevision { get; private set; }
+        public float Length { get; private set; }
+        public List<Vector3> Waypoints { get; private set; }
+
+        internal PathResult(
+            Vector3 startPosition,
+            Vector3 destination,
+            float arrivalDistance,
+            bool prioritizeRoads,
+            int pathfindingRevision,
+            float length,
+            List<Vector3> waypoints)
+        {
+            StartPosition = startPosition;
+            Destination = destination;
+            ArrivalDistance = arrivalDistance;
+            PrioritizeRoads = prioritizeRoads;
+            PathfindingRevision = pathfindingRevision;
+            Length = length;
+            Waypoints = waypoints;
+        }
+    }
+
     private const int PathComponentCacheWorkBudgetPerFrame = 8192;
 
     private const int WaterNorthBit = 1;
@@ -32,6 +61,14 @@ public class MapManager : MonoBehaviour
     {
         public HousePlotRecord housePlot;
         public GameObject houseObject;
+        public PathResult path;
+    }
+
+    private sealed class PathfindingRequest
+    {
+        public MonoBehaviour requester;
+        public string key;
+        public Action action;
     }
 
     private sealed class GeneratedRiver
@@ -310,17 +347,31 @@ public class MapManager : MonoBehaviour
         out bool preferredForVillager,
         ResourceType? resourceType = null)
     {
+        return TryGetNearestDroppedLoot(
+            villager,
+            out loot,
+            out preferredForVillager,
+            out _,
+            resourceType);
+    }
+
+    public bool TryGetNearestDroppedLoot(
+        Villager villager,
+        out DroppedLoot loot,
+        out bool preferredForVillager,
+        out PathResult selectedPath,
+        ResourceType? resourceType = null)
+    {
         loot = null;
         preferredForVillager = false;
+        selectedPath = null;
         if (villager == null)
         {
             return false;
         }
 
-        float nearestDistanceSquared = float.PositiveInfinity;
-        float preferredDistanceSquared = float.PositiveInfinity;
-        DroppedLoot nearestLoot = null;
-        DroppedLoot preferredLoot = null;
+        List<KeyValuePair<float, DroppedLoot>> candidates =
+            new List<KeyValuePair<float, DroppedLoot>>();
         foreach (DroppedLoot candidate in droppedLoot)
         {
             if (candidate == null
@@ -332,30 +383,79 @@ public class MapManager : MonoBehaviour
                 continue;
             }
 
-            float distanceSquared =
-                (candidate.transform.position - villager.transform.position).sqrMagnitude;
-            if (distanceSquared < nearestDistanceSquared)
+            float distance = Vector2.Distance(
+                villager.transform.position,
+                candidate.transform.position);
+            candidates.Add(new KeyValuePair<float, DroppedLoot>(distance, candidate));
+        }
+
+        candidates.Sort((first, second) =>
+        {
+            bool firstPreferred = first.Value.PreferredCollector == villager;
+            bool secondPreferred = second.Value.PreferredCollector == villager;
+            if (firstPreferred != secondPreferred)
             {
-                nearestDistanceSquared = distanceSquared;
-                nearestLoot = candidate;
+                return firstPreferred ? -1 : 1;
             }
 
-            if (candidate.PreferredCollector == villager
-                && distanceSquared < preferredDistanceSquared)
+            return first.Key.CompareTo(second.Key);
+        });
+
+        DroppedLoot fallbackLoot = null;
+        PathResult fallbackPath = null;
+        float fallbackRatio = float.PositiveInfinity;
+        DroppedLoot preferredFallbackLoot = null;
+        PathResult preferredFallbackPath = null;
+        float preferredFallbackRatio = float.PositiveInfinity;
+        int candidateCount = Mathf.Min(settings.targetPathSearchCandidateLimit, candidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            DroppedLoot candidate = candidates[index].Value;
+            if (!TryFindPath(
+                    villager.transform.position,
+                    candidate.transform.position,
+                    droppedLootSettings != null ? droppedLootSettings.pickupDistance : 0f,
+                    out PathResult candidatePath,
+                    villager.PrioritizesRoadPaths)
+                || candidatePath == null)
             {
-                preferredDistanceSquared = distanceSquared;
-                preferredLoot = candidate;
+                continue;
+            }
+
+            bool preferred = candidate.PreferredCollector == villager;
+            float detourRatio = GetTargetPathDetourRatio(candidatePath);
+            if (IsPathWithinTargetDetourRatio(candidatePath))
+            {
+                loot = candidate;
+                preferredForVillager = preferred;
+                selectedPath = candidatePath;
+                return true;
+            }
+
+            if (preferred && detourRatio < preferredFallbackRatio)
+            {
+                preferredFallbackRatio = detourRatio;
+                preferredFallbackLoot = candidate;
+                preferredFallbackPath = candidatePath;
+            }
+            else if (!preferred && detourRatio < fallbackRatio)
+            {
+                fallbackRatio = detourRatio;
+                fallbackLoot = candidate;
+                fallbackPath = candidatePath;
             }
         }
 
-        if (preferredLoot != null)
+        if (preferredFallbackLoot != null)
         {
-            loot = preferredLoot;
+            loot = preferredFallbackLoot;
             preferredForVillager = true;
+            selectedPath = preferredFallbackPath;
             return true;
         }
 
-        loot = nearestLoot;
+        loot = fallbackLoot;
+        selectedPath = fallbackPath;
         return loot != null;
     }
 
@@ -427,9 +527,9 @@ public class MapManager : MonoBehaviour
 
     internal void UnregisterDroppedLoot(DroppedLoot loot)
     {
-        if (loot != null)
+        if (loot != null && droppedLoot.Remove(loot))
         {
-            droppedLoot.Remove(loot);
+            DroppedLootRevision++;
         }
     }
 
@@ -513,6 +613,7 @@ public class MapManager : MonoBehaviour
         }
 
         droppedLoot.Add(newLoot);
+        DroppedLootRevision++;
         return true;
     }
 
@@ -579,6 +680,8 @@ public class MapManager : MonoBehaviour
     private readonly List<DroppedLoot> droppedLoot = new List<DroppedLoot>();
     private readonly List<HouseConstructionSite> activeConstructionSites =
         new List<HouseConstructionSite>();
+    private readonly List<PathfindingRequest> pathfindingRequests =
+        new List<PathfindingRequest>();
     private readonly List<ResourceObjectDefinition> runtimeSpawnDefinitions =
         new List<ResourceObjectDefinition>();
     private readonly Dictionary<ResourceObjectDefinition, float> runtimeSpawnTimers =
@@ -603,6 +706,14 @@ public class MapManager : MonoBehaviour
     [SerializeField] private GameObject productionProgressBarPrefab;
 
     private MapSettings settings;
+    private float nextPathfindingExecutionTime;
+    private bool isExecutingPathfindingRequest;
+
+    public bool IsExecutingPathfindingRequest
+    {
+        get { return isExecutingPathfindingRequest; }
+    }
+
     private Vector2 mapSize
     {
         get { return settings != null ? settings.mapSize : Vector2.zero; }
@@ -1701,6 +1812,7 @@ public class MapManager : MonoBehaviour
         }
 
         droppedLoot.Clear();
+        DroppedLootRevision++;
     }
 
     public bool TryRegisterSavedHouse(
@@ -2577,6 +2689,7 @@ public class MapManager : MonoBehaviour
     public int RoadRevision { get; private set; }
     public int PathfindingRevision { get; private set; }
     public int ResourceAvailabilityRevision { get; private set; }
+    public int DroppedLootRevision { get; private set; }
 
     public bool IsRoadBuilding
     {
@@ -2898,13 +3011,23 @@ public class MapManager : MonoBehaviour
         Villager helper,
         out HouseConstructionSite nearestSite)
     {
+        return TryGetNearestActiveConstructionSite(helper, out nearestSite, out _);
+    }
+
+    public bool TryGetNearestActiveConstructionSite(
+        Villager helper,
+        out HouseConstructionSite nearestSite,
+        out PathResult selectedPath)
+    {
         nearestSite = null;
+        selectedPath = null;
         if (helper == null)
         {
             return false;
         }
 
-        float nearestDistanceSquared = float.PositiveInfinity;
+        List<KeyValuePair<float, HouseConstructionSite>> candidates =
+            new List<KeyValuePair<float, HouseConstructionSite>>();
         for (int index = activeConstructionSites.Count - 1; index >= 0; index--)
         {
             HouseConstructionSite candidate = activeConstructionSites[index];
@@ -2919,15 +3042,53 @@ public class MapManager : MonoBehaviour
                 continue;
             }
 
-            float distanceSquared =
-                (candidate.WorkPosition - helper.transform.position).sqrMagnitude;
-            if (distanceSquared < nearestDistanceSquared)
+            float straightLineDistance = Vector2.Distance(
+                helper.transform.position,
+                candidate.WorkPosition);
+            candidates.Add(new KeyValuePair<float, HouseConstructionSite>(
+                straightLineDistance,
+                candidate));
+        }
+
+        candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        HouseConstructionSite fallbackSite = null;
+        PathResult fallbackPath = null;
+        float fallbackRatio = float.PositiveInfinity;
+        int candidateCount = Mathf.Min(settings.targetPathSearchCandidateLimit, candidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            HouseConstructionSite candidate = candidates[index].Value;
+            if (!TryFindPath(
+                    helper.transform.position,
+                    candidate.WorkPosition,
+                    0.1f,
+                    out PathResult candidatePath,
+                    helper.PrioritizesRoadPaths)
+                || candidatePath == null
+                || candidatePath.Waypoints == null
+                || candidatePath.Waypoints.Count == 0)
             {
-                nearestDistanceSquared = distanceSquared;
+                continue;
+            }
+
+            float detourRatio = GetTargetPathDetourRatio(candidatePath);
+            if (IsPathWithinTargetDetourRatio(candidatePath))
+            {
                 nearestSite = candidate;
+                selectedPath = candidatePath;
+                return true;
+            }
+
+            if (detourRatio < fallbackRatio)
+            {
+                fallbackRatio = detourRatio;
+                fallbackSite = candidate;
+                fallbackPath = candidatePath;
             }
         }
 
+        nearestSite = fallbackSite;
+        selectedPath = fallbackPath;
         return nearestSite != null;
     }
 
@@ -3206,8 +3367,24 @@ public class MapManager : MonoBehaviour
         out HouseWorkplace workplace,
         out HousePlotRecord housePlot)
     {
+        return TryReserveHouseItem(
+            villager,
+            itemType,
+            out workplace,
+            out housePlot,
+            out _);
+    }
+
+    public bool TryReserveHouseItem(
+        Villager villager,
+        VillagerItemType itemType,
+        out HouseWorkplace workplace,
+        out HousePlotRecord housePlot,
+        out PathResult path)
+    {
         workplace = null;
         housePlot = null;
+        path = null;
         if (villager == null
             || !Enum.IsDefined(typeof(VillagerItemType), itemType))
         {
@@ -3228,6 +3405,7 @@ public class MapManager : MonoBehaviour
 
             workplace = candidateWorkplace;
             housePlot = candidate.Value.housePlot;
+            path = candidate.Value.path;
             return true;
         }
 
@@ -3236,7 +3414,60 @@ public class MapManager : MonoBehaviour
 
     public bool HasAvailableHouseItem(Villager villager, VillagerItemType itemType)
     {
-        return GetAvailableHouseItemCandidates(villager, itemType).Count > 0;
+        if (villager == null || !Enum.IsDefined(typeof(VillagerItemType), itemType))
+        {
+            return false;
+        }
+
+        HashSet<GameObject> inspectedHouses = new HashSet<GameObject>();
+        foreach (KeyValuePair<Villager, GameObject> completedHouse in completedHouseObjects)
+        {
+            if (HasAvailableItemInHouse(completedHouse.Value, itemType, inspectedHouses))
+            {
+                return true;
+            }
+        }
+
+        foreach (KeyValuePair<Villager, AvailableHouseRecord> workplaceHouse in claimedWorkplaceHouses)
+        {
+            if (workplaceHouse.Value != null
+                && HasAvailableItemInHouse(
+                    workplaceHouse.Value.houseObject,
+                    itemType,
+                    inspectedHouses))
+            {
+                return true;
+            }
+        }
+
+        foreach (AvailableHouseRecord availableHouse in availableHouses)
+        {
+            if (availableHouse != null
+                && HasAvailableItemInHouse(
+                    availableHouse.houseObject,
+                    itemType,
+                    inspectedHouses))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasAvailableItemInHouse(
+        GameObject houseObject,
+        VillagerItemType itemType,
+        ISet<GameObject> inspectedHouses)
+    {
+        if (houseObject == null || !inspectedHouses.Add(houseObject))
+        {
+            return false;
+        }
+
+        HouseWorkplace workplace = houseObject.GetComponent<HouseWorkplace>();
+        return workplace != null
+            && workplace.GetAvailableStoredItemAmount(itemType) > 0;
     }
 
     private List<KeyValuePair<float, AvailableHouseRecord>> GetAvailableHouseItemCandidates(
@@ -3260,6 +3491,7 @@ public class MapManager : MonoBehaviour
                     plot,
                     itemType,
                     villager.transform.position,
+                    villager.PrioritizesRoadPaths,
                     addedHouseObjects,
                     candidates);
             }
@@ -3274,6 +3506,7 @@ public class MapManager : MonoBehaviour
                     workplaceHouse.Value.housePlot,
                     itemType,
                     villager.transform.position,
+                    villager.PrioritizesRoadPaths,
                     addedHouseObjects,
                     candidates);
             }
@@ -3288,13 +3521,72 @@ public class MapManager : MonoBehaviour
                     availableHouse.housePlot,
                     itemType,
                     villager.transform.position,
+                    villager.PrioritizesRoadPaths,
                     addedHouseObjects,
                     candidates);
             }
         }
 
         candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
-        return candidates;
+        List<KeyValuePair<float, AvailableHouseRecord>> reachableCandidates =
+            new List<KeyValuePair<float, AvailableHouseRecord>>();
+        AvailableHouseRecord fallbackHouse = null;
+        PathResult fallbackPath = null;
+        float fallbackRatio = float.PositiveInfinity;
+        int candidateCount = Mathf.Min(settings.targetPathSearchCandidateLimit, candidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            AvailableHouseRecord candidate = candidates[index].Value;
+            Vector3 entrancePosition = GetHouseEntrancePosition(candidate.housePlot);
+            if (!TryFindPath(
+                    villager.transform.position,
+                    entrancePosition,
+                    0.1f,
+                    out PathResult path,
+                    villager.PrioritizesRoadPaths)
+                || path == null
+                || path.Waypoints == null
+                || path.Waypoints.Count == 0)
+            {
+                continue;
+            }
+
+            float detourRatio = GetTargetPathDetourRatio(path);
+            if (IsPathWithinTargetDetourRatio(path))
+            {
+                reachableCandidates.Add(new KeyValuePair<float, AvailableHouseRecord>(
+                    path.Length,
+                    new AvailableHouseRecord
+                    {
+                        houseObject = candidate.houseObject,
+                        housePlot = candidate.housePlot,
+                        path = path
+                    }));
+                continue;
+            }
+
+            if (detourRatio < fallbackRatio)
+            {
+                fallbackRatio = detourRatio;
+                fallbackHouse = candidate;
+                fallbackPath = path;
+            }
+        }
+
+        if (reachableCandidates.Count == 0 && fallbackHouse != null)
+        {
+            reachableCandidates.Add(new KeyValuePair<float, AvailableHouseRecord>(
+                fallbackPath.Length,
+                new AvailableHouseRecord
+                {
+                    houseObject = fallbackHouse.houseObject,
+                    housePlot = fallbackHouse.housePlot,
+                    path = fallbackPath
+                }));
+        }
+
+        reachableCandidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        return reachableCandidates;
     }
 
     private void AddHouseItemCandidate(
@@ -3302,6 +3594,7 @@ public class MapManager : MonoBehaviour
         HousePlotRecord housePlot,
         VillagerItemType itemType,
         Vector3 position,
+        bool prioritizeRoads,
         ISet<GameObject> addedHouseObjects,
         ICollection<KeyValuePair<float, AvailableHouseRecord>> candidates)
     {
@@ -3318,21 +3611,8 @@ public class MapManager : MonoBehaviour
             return;
         }
 
-        Vector3 entrancePosition = GetHouseEntrancePosition(housePlot);
-        if (!TryFindPath(
-                position,
-                entrancePosition,
-                0.1f,
-                out List<Vector3> waypoints)
-            || waypoints == null
-            || waypoints.Count == 0)
-        {
-            return;
-        }
-
-        float distanceSquared = (entrancePosition - position).sqrMagnitude;
         candidates.Add(new KeyValuePair<float, AvailableHouseRecord>(
-            distanceSquared,
+            Vector2.Distance(position, GetHouseEntrancePosition(housePlot)),
             new AvailableHouseRecord
             {
                 houseObject = houseObject,
@@ -4279,6 +4559,7 @@ public class MapManager : MonoBehaviour
         HashSet<Vector2Int> occupiedActorCells = GetOccupiedActorCells();
         Vector2Int centerCell = WorldPositionToGridCell(MapCenter, settings.gridCellSize);
         int attemptCount = Mathf.Min(edgePositionAttempts, edgeCells.Count);
+        int pathChecks = 0;
         for (int attempt = 0; attempt < attemptCount; attempt++)
         {
             int edgeIndex = UnityEngine.Random.Range(0, edgeCells.Count);
@@ -4302,9 +4583,15 @@ public class MapManager : MonoBehaviour
                         candidate,
                         destination,
                         occupiedActorCells,
+                        ref pathChecks,
                         out position))
                 {
                     return true;
+                }
+
+                if (pathChecks >= settings.targetPathSearchCandidateLimit)
+                {
+                    return false;
                 }
 
                 candidate += inwardStep;
@@ -4318,6 +4605,7 @@ public class MapManager : MonoBehaviour
         Vector2Int cell,
         Vector3 destination,
         HashSet<Vector2Int> occupiedActorCells,
+        ref int pathChecks,
         out Vector3 position)
     {
         position = Vector3.zero;
@@ -4329,13 +4617,19 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
+        if (pathChecks >= settings.targetPathSearchCandidateLimit)
+        {
+            return false;
+        }
+
+        pathChecks++;
         Vector3 candidatePosition = GridCellToWorldPosition(cell, settings.gridCellSize);
         candidatePosition.z = MapCenter.z;
         if (!TryFindPath(
                 candidatePosition,
                 destination,
                 0f,
-                out _,
+                out List<Vector3> _,
                 false))
         {
             return false;
@@ -4391,6 +4685,14 @@ public class MapManager : MonoBehaviour
         bool prioritizeRoads = false)
     {
         waypoints = null;
+        if (!isExecutingPathfindingRequest)
+        {
+            Debug.LogError(
+                "Pathfinding must be requested through the MapManager queue.",
+                this);
+            return false;
+        }
+
         if (settings == null || settings.gridCellSize <= 0f || arrivalDistance < 0f)
         {
             return false;
@@ -4422,6 +4724,67 @@ public class MapManager : MonoBehaviour
             out waypoints);
     }
 
+    public bool TryFindPath(
+        Vector3 startPosition,
+        Vector3 destination,
+        float arrivalDistance,
+        out PathResult path,
+        bool prioritizeRoads = false)
+    {
+        path = null;
+        if (!TryFindPath(
+                startPosition,
+                destination,
+                arrivalDistance,
+                out List<Vector3> waypoints,
+                prioritizeRoads)
+            || waypoints == null)
+        {
+            return false;
+        }
+
+        path = new PathResult(
+            startPosition,
+            destination,
+            arrivalDistance,
+            prioritizeRoads,
+            PathfindingRevision,
+            GetPathLength(startPosition, waypoints),
+            waypoints);
+        return true;
+    }
+
+    private static float GetPathLength(Vector3 startPosition, List<Vector3> waypoints)
+    {
+        float pathLength = 0f;
+        Vector2 previousPosition = startPosition;
+        foreach (Vector3 waypoint in waypoints)
+        {
+            Vector2 waypointPosition = waypoint;
+            pathLength += Vector2.Distance(previousPosition, waypointPosition);
+            previousPosition = waypointPosition;
+        }
+
+        return pathLength;
+    }
+
+    private bool IsPathWithinTargetDetourRatio(PathResult path)
+    {
+        return path != null
+            && GetTargetPathDetourRatio(path) <= settings.targetPathDetourRatio;
+    }
+
+    private float GetTargetPathDetourRatio(PathResult path)
+    {
+        float straightLineDistance = Vector2.Distance(path.StartPosition, path.Destination);
+        if (straightLineDistance <= Mathf.Epsilon)
+        {
+            return path.Length <= Mathf.Epsilon ? 1f : float.PositiveInfinity;
+        }
+
+        return path.Length / straightLineDistance;
+    }
+
     private bool TryFindApproachPath(
         Vector2Int startCell,
         Vector2Int blockedCell,
@@ -4447,6 +4810,7 @@ public class MapManager : MonoBehaviour
         List<Vector2Int> bestCellPath = null;
         Vector3 bestApproachPoint = Vector3.zero;
         float bestPathLength = float.PositiveInfinity;
+        int checkedApproachCount = 0;
 
         foreach (Vector2Int direction in directions)
         {
@@ -4455,6 +4819,12 @@ public class MapManager : MonoBehaviour
                 || IsCellBlocked(approachCell))
             {
                 continue;
+            }
+
+            checkedApproachCount++;
+            if (checkedApproachCount > settings.targetPathSearchCandidateLimit)
+            {
+                break;
             }
 
             Vector3 approachPoint = GridCellToWorldPosition(approachCell, gridCellSize);
@@ -5763,6 +6133,29 @@ public class MapManager : MonoBehaviour
         bool mustRequireTool,
         out ResourceObject closestResource)
     {
+        return TryGetClosestReachableResourceObject(
+            villager,
+            resourceType,
+            position,
+            hasAxe,
+            excludedResources,
+            arrivalDistance,
+            mustRequireTool,
+            out closestResource,
+            out _);
+    }
+
+    public bool TryGetClosestReachableResourceObject(
+        Villager villager,
+        ResourceType resourceType,
+        Vector3 position,
+        bool hasAxe,
+        ISet<ResourceObject> excludedResources,
+        float arrivalDistance,
+        bool mustRequireTool,
+        out ResourceObject closestResource,
+        out PathResult path)
+    {
         return TryGetClosestResourceObject(
             villager,
             resourceType,
@@ -5772,7 +6165,8 @@ public class MapManager : MonoBehaviour
             true,
             arrivalDistance,
             mustRequireTool,
-            out closestResource);
+            out closestResource,
+            out path);
     }
 
     public bool TryGetClosestReachableBareHandResourceObject(
@@ -5784,15 +6178,37 @@ public class MapManager : MonoBehaviour
         out ResourceObject closestResource,
         out ResourceType closestResourceType)
     {
+        return TryGetClosestReachableBareHandResourceObject(
+            villager,
+            position,
+            excludedResources,
+            allowedResourceTypes,
+            arrivalDistance,
+            out closestResource,
+            out closestResourceType,
+            out _);
+    }
+
+    public bool TryGetClosestReachableBareHandResourceObject(
+        Villager villager,
+        Vector3 position,
+        ISet<ResourceObject> excludedResources,
+        ISet<ResourceType> allowedResourceTypes,
+        float arrivalDistance,
+        out ResourceObject closestResource,
+        out ResourceType closestResourceType,
+        out PathResult selectedPath)
+    {
         closestResource = null;
         closestResourceType = default(ResourceType);
+        selectedPath = null;
         if (villager == null)
         {
             return false;
         }
 
-        List<KeyValuePair<float, ResourceObject>> reachableCandidates =
-            new List<KeyValuePair<float, ResourceObject>>();
+        List<KeyValuePair<float, KeyValuePair<ResourceObject, ResourceType>>> candidates =
+            new List<KeyValuePair<float, KeyValuePair<ResourceObject, ResourceType>>>();
         foreach (ResourceObject resourceObject in registeredResourceObjects)
         {
             if (resourceObject == null
@@ -5814,31 +6230,6 @@ public class MapManager : MonoBehaviour
                 }
             }
 
-            bool hasBareHandResource = false;
-            foreach (ResourceType resourceType in resourceObject.AvailableResourceTypes)
-            {
-                if ((allowedResourceTypes == null || allowedResourceTypes.Contains(resourceType))
-                    && resourceObject.CanGather(resourceType, false))
-                {
-                    hasBareHandResource = true;
-                    break;
-                }
-            }
-
-            if (hasBareHandResource)
-            {
-                float distanceSquared =
-                    (resourceObject.transform.position - position).sqrMagnitude;
-                reachableCandidates.Add(
-                    new KeyValuePair<float, ResourceObject>(distanceSquared, resourceObject));
-            }
-        }
-
-        reachableCandidates.Sort(
-            (first, second) => first.Key.CompareTo(second.Key));
-        foreach (KeyValuePair<float, ResourceObject> candidate in reachableCandidates)
-        {
-            ResourceObject resourceObject = candidate.Value;
             foreach (ResourceType resourceType in resourceObject.AvailableResourceTypes)
             {
                 if ((allowedResourceTypes != null && !allowedResourceTypes.Contains(resourceType))
@@ -5847,32 +6238,69 @@ public class MapManager : MonoBehaviour
                     continue;
                 }
 
-                GetResourceInteractionTarget(
-                    resourceObject,
-                    resourceType,
-                    position,
-                    arrivalDistance,
-                    out Vector3 targetPosition,
-                    out float targetArrivalDistance);
-                if (!TryFindPath(
-                        position,
-                        targetPosition,
-                        targetArrivalDistance,
-                        out List<Vector3> waypoints)
-                    || waypoints == null
-                    || waypoints.Count == 0)
-                {
-                    continue;
-                }
-
-                closestResource = resourceObject;
-                closestResourceType = resourceType;
-                resourceReservations[closestResource] = villager;
-                return true;
+                float distance = Vector2.Distance(position, resourceObject.transform.position);
+                candidates.Add(new KeyValuePair<float, KeyValuePair<ResourceObject, ResourceType>>(
+                    distance,
+                    new KeyValuePair<ResourceObject, ResourceType>(resourceObject, resourceType)));
             }
         }
 
-        return false;
+        candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        ResourceObject fallbackResource = null;
+        ResourceType fallbackResourceType = default(ResourceType);
+        PathResult fallbackPath = null;
+        float fallbackRatio = float.PositiveInfinity;
+        int candidateCount = Mathf.Min(settings.targetPathSearchCandidateLimit, candidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            ResourceObject candidateResource = candidates[index].Value.Key;
+            ResourceType candidateType = candidates[index].Value.Value;
+            if (!TryGetResourceInteractionPath(
+                    candidateResource,
+                    candidateType,
+                    position,
+                    arrivalDistance,
+                    villager.PrioritizesRoadPaths,
+                    out PathResult candidatePath)
+                || candidatePath == null
+                || candidatePath.Waypoints == null
+                || candidatePath.Waypoints.Count == 0)
+            {
+                continue;
+            }
+
+            float detourRatio = GetTargetPathDetourRatio(candidatePath);
+            if (IsPathWithinTargetDetourRatio(candidatePath))
+            {
+                closestResource = candidateResource;
+                closestResourceType = candidateType;
+                selectedPath = candidatePath;
+                break;
+            }
+
+            if (detourRatio < fallbackRatio)
+            {
+                fallbackRatio = detourRatio;
+                fallbackResource = candidateResource;
+                fallbackResourceType = candidateType;
+                fallbackPath = candidatePath;
+            }
+        }
+
+        if (closestResource == null)
+        {
+            closestResource = fallbackResource;
+            closestResourceType = fallbackResourceType;
+            selectedPath = fallbackPath;
+        }
+
+        if (closestResource == null)
+        {
+            return false;
+        }
+
+        resourceReservations[closestResource] = villager;
+        return true;
     }
 
     private bool TryGetClosestResourceObject(
@@ -5886,17 +6314,41 @@ public class MapManager : MonoBehaviour
         bool mustRequireTool,
         out ResourceObject closestResource)
     {
+        return TryGetClosestResourceObject(
+            villager,
+            resourceType,
+            position,
+            hasAxe,
+            excludedResources,
+            requireReachable,
+            arrivalDistance,
+            mustRequireTool,
+            out closestResource,
+            out _);
+    }
+
+    private bool TryGetClosestResourceObject(
+        Villager villager,
+        ResourceType resourceType,
+        Vector3 position,
+        bool hasAxe,
+        ISet<ResourceObject> excludedResources,
+        bool requireReachable,
+        float arrivalDistance,
+        bool mustRequireTool,
+        out ResourceObject closestResource,
+        out PathResult selectedPath)
+    {
         closestResource = null;
+        selectedPath = null;
         if (villager == null)
         {
             return false;
         }
 
         float closestDistanceSquared = float.PositiveInfinity;
-        List<KeyValuePair<float, ResourceObject>> reachableCandidates =
-            requireReachable
-                ? new List<KeyValuePair<float, ResourceObject>>()
-                : null;
+        List<KeyValuePair<float, ResourceObject>> candidates =
+            new List<KeyValuePair<float, ResourceObject>>();
         foreach (ResourceObject resourceObject in registeredResourceObjects)
         {
             if (resourceObject == null
@@ -5924,8 +6376,9 @@ public class MapManager : MonoBehaviour
             float distanceSquared = (resourceObject.transform.position - position).sqrMagnitude;
             if (requireReachable)
             {
-                reachableCandidates.Add(
-                    new KeyValuePair<float, ResourceObject>(distanceSquared, resourceObject));
+                candidates.Add(new KeyValuePair<float, ResourceObject>(
+                    distanceSquared,
+                    resourceObject));
                 continue;
             }
 
@@ -5938,36 +6391,48 @@ public class MapManager : MonoBehaviour
 
         if (requireReachable)
         {
-            reachableCandidates.Sort(
-                (first, second) => first.Key.CompareTo(second.Key));
-            foreach (KeyValuePair<float, ResourceObject> candidate in reachableCandidates)
+            candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+            ResourceObject fallbackResource = null;
+            PathResult fallbackPath = null;
+            float fallbackRatio = float.PositiveInfinity;
+            int candidateCount = Mathf.Min(settings.targetPathSearchCandidateLimit, candidates.Count);
+            for (int index = 0; index < candidateCount; index++)
             {
-                ResourceObject resourceObject = candidate.Value;
-                GetResourceInteractionTarget(
-                    resourceObject,
-                    resourceType,
-                    position,
-                    arrivalDistance,
-                    out Vector3 targetPosition,
-                    out float targetArrivalDistance);
-                if (!TryFindPath(
+                ResourceObject candidateResource = candidates[index].Value;
+                if (!TryGetResourceInteractionPath(
+                        candidateResource,
+                        resourceType,
                         position,
-                        targetPosition,
-                        targetArrivalDistance,
-                        out List<Vector3> waypoints)
-                    || waypoints == null
-                    || waypoints.Count == 0)
+                        arrivalDistance,
+                        villager.PrioritizesRoadPaths,
+                        out PathResult candidatePath)
+                    || candidatePath == null
+                    || candidatePath.Waypoints == null
+                    || candidatePath.Waypoints.Count == 0)
                 {
                     continue;
                 }
 
-                closestResource = resourceObject;
-                break;
+                float detourRatio = GetTargetPathDetourRatio(candidatePath);
+                if (IsPathWithinTargetDetourRatio(candidatePath))
+                {
+                    closestResource = candidateResource;
+                    selectedPath = candidatePath;
+                    break;
+                }
+
+                if (detourRatio < fallbackRatio)
+                {
+                    fallbackRatio = detourRatio;
+                    fallbackResource = candidateResource;
+                    fallbackPath = candidatePath;
+                }
             }
 
             if (closestResource == null)
             {
-                return false;
+                closestResource = fallbackResource;
+                selectedPath = fallbackPath;
             }
         }
 
@@ -5988,23 +6453,63 @@ public class MapManager : MonoBehaviour
         out Vector3 targetPosition,
         out float targetArrivalDistance)
     {
+        if (TryGetResourceInteractionPath(
+                resourceObject,
+                resourceType,
+                fromPosition,
+                arrivalDistance,
+                false,
+                out PathResult path)
+            && path != null)
+        {
+            targetPosition = path.Destination;
+            targetArrivalDistance = path.ArrivalDistance;
+            return;
+        }
+
+        targetPosition = resourceObject != null
+            ? resourceObject.transform.position
+            : fromPosition;
+        targetArrivalDistance = arrivalDistance;
+    }
+
+    public bool TryGetResourceInteractionPath(
+        ResourceObject resourceObject,
+        ResourceType resourceType,
+        Vector3 fromPosition,
+        float arrivalDistance,
+        bool prioritizeRoads,
+        out PathResult path)
+    {
+        path = null;
+        if (resourceObject == null)
+        {
+            return false;
+        }
+
         Vector2Int interactionOffset = resourceObject.GetInteractionOffset(resourceType);
         if (interactionOffset != Vector2Int.zero)
         {
-            targetPosition =
+            Vector3 targetPosition =
                 GetGridCellBounds(resourceObject.GridCell + interactionOffset).center;
-            targetArrivalDistance = 0.1f;
-            return;
+            return TryFindPath(
+                fromPosition,
+                targetPosition,
+                0.1f,
+                out path,
+                prioritizeRoads);
         }
 
-        targetPosition = resourceObject.transform.position;
-        targetArrivalDistance = arrivalDistance;
         if (resourceObject.OutcropOwner == null)
         {
-            return;
+            return TryFindPath(
+                fromPosition,
+                resourceObject.transform.position,
+                arrivalDistance,
+                out path,
+                prioritizeRoads);
         }
 
-        float closestDistanceSquared = float.PositiveInfinity;
         HashSet<Vector2Int> checkedCells = new HashSet<Vector2Int>();
         Vector2Int[] directions =
         {
@@ -6013,6 +6518,8 @@ public class MapManager : MonoBehaviour
             Vector2Int.down,
             Vector2Int.left
         };
+        List<KeyValuePair<float, Vector2Int>> approachCandidates =
+            new List<KeyValuePair<float, Vector2Int>>();
         foreach (Vector2Int occupiedCell in resourceObject.OccupiedGridCells)
         {
             foreach (Vector2Int direction in directions)
@@ -6025,27 +6532,36 @@ public class MapManager : MonoBehaviour
                 }
 
                 Vector3 approachPosition = GetGridCellBounds(approachCell).center;
-                if (!TryFindPath(
-                        fromPosition,
-                        approachPosition,
-                        0.1f,
-                        out List<Vector3> waypoints)
-                    || waypoints == null
-                    || waypoints.Count == 0)
+                approachCandidates.Add(new KeyValuePair<float, Vector2Int>(
+                    Vector2.Distance(fromPosition, approachPosition),
+                    approachCell));
+            }
+        }
+
+        approachCandidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        int candidateCount = Mathf.Min(settings.targetPathSearchCandidateLimit, approachCandidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            Vector3 approachPosition =
+                GetGridCellBounds(approachCandidates[index].Value).center;
+            if (!TryFindPath(
+                    fromPosition,
+                    approachPosition,
+                    0.1f,
+                    out PathResult candidatePath,
+                    prioritizeRoads)
+                || candidatePath == null
+                || candidatePath.Waypoints == null
+                || candidatePath.Waypoints.Count == 0
+                || (path != null && candidatePath.Length >= path.Length))
                 {
                     continue;
                 }
 
-                float distanceSquared =
-                    (approachPosition - fromPosition).sqrMagnitude;
-                if (distanceSquared < closestDistanceSquared)
-                {
-                    closestDistanceSquared = distanceSquared;
-                    targetPosition = approachPosition;
-                    targetArrivalDistance = 0.1f;
-                }
-            }
+            path = candidatePath;
         }
+
+        return path != null;
     }
 
     public void ReleaseResourceReservation(ResourceObject resourceObject, Villager villager)
@@ -7026,6 +7542,94 @@ public class MapManager : MonoBehaviour
         return foundSegment;
     }
 
+    public bool TryGetClosestReachableRoadPoint(
+        Vector3 position,
+        bool prioritizeRoads,
+        out Vector3 closestPoint,
+        out float distance,
+        out PathResult selectedPath)
+    {
+        closestPoint = Vector3.zero;
+        distance = float.PositiveInfinity;
+        selectedPath = null;
+        List<KeyValuePair<float, Vector3>> candidates = new List<KeyValuePair<float, Vector3>>();
+        foreach (RoadRecord road in roads)
+        {
+            if (road == null || road.keyPoints == null)
+            {
+                continue;
+            }
+
+            for (int index = 0; index < road.keyPoints.Count - 1; index++)
+            {
+                Vector3 segmentStart = road.keyPoints[index];
+                Vector3 segmentEnd = road.keyPoints[index + 1];
+                Vector2 segment = (Vector2)(segmentEnd - segmentStart);
+                float segmentLengthSquared = segment.sqrMagnitude;
+                if (segmentLengthSquared <= Mathf.Epsilon)
+                {
+                    continue;
+                }
+
+                float interpolation = Mathf.Clamp01(
+                    Vector2.Dot((Vector2)(position - segmentStart), segment)
+                    / segmentLengthSquared);
+                Vector3 candidate = Vector3.Lerp(segmentStart, segmentEnd, interpolation);
+                float straightLineDistance = Vector2.Distance(position, candidate);
+                candidates.Add(new KeyValuePair<float, Vector3>(
+                    straightLineDistance,
+                    candidate));
+            }
+        }
+
+        candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        Vector3 fallbackPoint = Vector3.zero;
+        PathResult fallbackPath = null;
+        float fallbackRatio = float.PositiveInfinity;
+        int candidateCount = Mathf.Min(settings.targetPathSearchCandidateLimit, candidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            Vector3 candidate = candidates[index].Value;
+            if (!TryFindPath(
+                    position,
+                    candidate,
+                    0f,
+                    out PathResult candidatePath,
+                    prioritizeRoads)
+                || candidatePath == null
+                || candidatePath.Waypoints == null
+                || candidatePath.Waypoints.Count == 0)
+            {
+                continue;
+            }
+
+            float detourRatio = GetTargetPathDetourRatio(candidatePath);
+            if (IsPathWithinTargetDetourRatio(candidatePath))
+            {
+                closestPoint = candidate;
+                distance = candidates[index].Key;
+                selectedPath = candidatePath;
+                return true;
+            }
+
+            if (detourRatio < fallbackRatio)
+            {
+                fallbackRatio = detourRatio;
+                fallbackPoint = candidate;
+                fallbackPath = candidatePath;
+            }
+        }
+
+        if (fallbackPath != null)
+        {
+            closestPoint = fallbackPoint;
+            distance = Vector2.Distance(position, fallbackPoint);
+            selectedPath = fallbackPath;
+        }
+
+        return selectedPath != null;
+    }
+
     public bool TryGetRoadWanderTarget(
         Vector3 position,
         float maxTravelDistance,
@@ -7151,6 +7755,7 @@ public class MapManager : MonoBehaviour
 
         instance = this;
         droppedLoot.Clear();
+        DroppedLootRevision++;
         roadKeyPoints.Clear();
         roads.Clear();
         roadCells.Clear();
@@ -7239,6 +7844,7 @@ public class MapManager : MonoBehaviour
         UpdateRuntimeResourceSpawning();
         UpdateRuntimeEnvironmentSpawning();
         UpdatePathComponentCacheBuild();
+        ProcessNextPathfindingRequest();
         if (!IsWorldInteractionActive)
         {
             return;
@@ -7280,6 +7886,124 @@ public class MapManager : MonoBehaviour
                     HandleVillagerSummoningClick(mouseWorldPosition);
                 }
             }
+        }
+    }
+
+    public bool EnqueuePathfindingRequest(
+        MonoBehaviour requester,
+        string requestKey,
+        Action action)
+    {
+        if (requester == null
+            || string.IsNullOrWhiteSpace(requestKey)
+            || action == null)
+        {
+            Debug.LogError(
+                "Pathfinding requests require an active requester, key, and action.",
+                this);
+            return false;
+        }
+
+        foreach (PathfindingRequest request in pathfindingRequests)
+        {
+            if (request.requester == requester && request.key == requestKey)
+            {
+                request.action = action;
+                return true;
+            }
+        }
+
+        pathfindingRequests.Add(new PathfindingRequest
+        {
+            requester = requester,
+            key = requestKey,
+            action = action
+        });
+        return true;
+    }
+
+    public void CancelPathfindingRequests(MonoBehaviour requester)
+    {
+        if (requester == null)
+        {
+            return;
+        }
+
+        for (int index = pathfindingRequests.Count - 1; index >= 0; index--)
+        {
+            if (pathfindingRequests[index].requester == requester)
+            {
+                pathfindingRequests.RemoveAt(index);
+            }
+        }
+    }
+
+    public void CancelPathfindingRequest(MonoBehaviour requester, string requestKey)
+    {
+        if (requester == null || string.IsNullOrWhiteSpace(requestKey))
+        {
+            return;
+        }
+
+        for (int index = pathfindingRequests.Count - 1; index >= 0; index--)
+        {
+            PathfindingRequest request = pathfindingRequests[index];
+            if (request.requester == requester && request.key == requestKey)
+            {
+                pathfindingRequests.RemoveAt(index);
+            }
+        }
+    }
+
+    public bool HasQueuedPathfindingRequest(MonoBehaviour requester)
+    {
+        if (requester == null)
+        {
+            return false;
+        }
+
+        foreach (PathfindingRequest request in pathfindingRequests)
+        {
+            if (request.requester == requester)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void ProcessNextPathfindingRequest()
+    {
+        if (isExecutingPathfindingRequest
+            || settings == null
+            || Time.time < nextPathfindingExecutionTime)
+        {
+            return;
+        }
+
+        while (pathfindingRequests.Count > 0)
+        {
+            PathfindingRequest request = pathfindingRequests[0];
+            pathfindingRequests.RemoveAt(0);
+            if (request.requester == null || !request.requester.isActiveAndEnabled)
+            {
+                continue;
+            }
+
+            nextPathfindingExecutionTime =
+                Time.time + settings.pathfindingRequestIntervalSeconds;
+            isExecutingPathfindingRequest = true;
+            try
+            {
+                request.action();
+            }
+            finally
+            {
+                isExecutingPathfindingRequest = false;
+            }
+
+            return;
         }
     }
 

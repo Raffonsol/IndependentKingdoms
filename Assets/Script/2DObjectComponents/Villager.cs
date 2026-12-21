@@ -229,7 +229,35 @@ public class Villager : Combatant
 
     internal string CurrentBehaviorDescription
     {
-        get { return currentBehaviorDescription; }
+        get
+        {
+            return (IsWaitingForPathfinding || isWaitingForPathfindingDecision)
+                && !HasEstablishedPath
+                ? "Finding a way."
+                : currentBehaviorDescription;
+        }
+    }
+
+    private bool isWaitingForPathfindingDecision;
+    private bool isConstructionAssistanceSearchPending;
+    private float nextConstructionAssistanceSearchTime;
+    private bool isDroppedFoodSearchPending;
+    private float nextDroppedFoodSearchTime;
+    private bool isStorageTargetSelectionPending;
+    private StorageTripPurpose pendingStorageTargetPurpose;
+    private bool pendingStorageSelectionForActiveTrip;
+
+    internal void SetPathfindingDecisionWaiting(bool waiting)
+    {
+        if (waiting)
+        {
+            isWaitingForPathfindingDecision = true;
+            return;
+        }
+
+        MapManager mapManager = MapManager.Instance;
+        isWaitingForPathfindingDecision = mapManager != null
+            && mapManager.HasQueuedPathfindingRequest(this);
     }
 
     public float BehaviorTimer
@@ -270,6 +298,7 @@ public class Villager : Combatant
     private HouseVisual houseVisual;
     private HouseDefinition selectedHouseDefinition;
     private ResourceObject gatheringResource;
+    private MapManager.PathResult gatheringPath;
     private readonly List<VillagerInventoryEntry> inventory = new List<VillagerInventoryEntry>();
     private readonly List<VillagerResourceEntry> resourceInventory = new List<VillagerResourceEntry>();
     private readonly HashSet<ResourceObject> unreachableGatheringResources =
@@ -300,6 +329,7 @@ public class Villager : Combatant
     private int gatheringPathfindingRevision = -1;
     private int gatheringAvailabilityRevision = -1;
     private Vector3 roadTargetPosition;
+    private MapManager.PathResult roadTargetPath;
     private VillagerBehaviorStage behaviorBeforeFoodSeeking;
     private FoodSeekingStage foodSeekingStage;
     private bool isInMovementPhase;
@@ -307,13 +337,18 @@ public class Villager : Combatant
     private bool isWaitingForRoadReaction;
     private bool isWaitingToApproachResource;
     private bool hasRoadTarget;
+    private bool isRoadSearchPending;
+    private bool isGatheringResourceSearchPending;
     private bool isSeekingFood;
     private bool isEmergencyFoodSeeking;
     private bool isRestingAtHome;
     private bool isRestingFromWork;
+    private bool isRestingForLowHealth;
     private StorageTripPurpose storageTripPurpose;
     private CommunityStorage storageTripTarget;
+    private MapManager.PathResult storageTripPath;
     private HouseConstructionSite helpingConstructionSite;
+    private MapManager.PathResult constructionAssistancePath;
     private ResourceType storageTripResourceType;
     private VillagerItemType storageTripItemType;
     private int storageTripRequestedAmount;
@@ -496,25 +531,58 @@ public class Villager : Combatant
             }
 
             MapManager mapManager = MapManager.Instance;
-            if (mapManager == null
-                || !mapManager.TryGetNearestActiveConstructionSite(
-                    this,
-                    out HouseConstructionSite constructionSite)
-                || !constructionSite.TryJoin(this))
+            if (mapManager == null)
             {
                 return false;
             }
 
-            helpingConstructionSite = constructionSite;
-            constructionWorkPlot = constructionSite.Plot;
-            if (jobController != null)
+            if (Time.time >= nextConstructionAssistanceSearchTime
+                && !isConstructionAssistanceSearchPending)
             {
-                jobController.ReleaseForagingResource();
+                isConstructionAssistanceSearchPending = true;
+                SetPathfindingDecisionWaiting(true);
+                mapManager.EnqueuePathfindingRequest(
+                    this,
+                    "construction-assistance-target",
+                    () =>
+                    {
+                        isConstructionAssistanceSearchPending = false;
+                        if (!isActiveAndEnabled)
+                        {
+                            return;
+                        }
+
+                        SetPathfindingDecisionWaiting(false);
+                        if (helpingConstructionSite != null
+                            || !CanStartConstructionAssistance
+                            || !mapManager.TryGetNearestActiveConstructionSite(
+                                this,
+                                out HouseConstructionSite constructionSite,
+                                out MapManager.PathResult path)
+                            || !constructionSite.TryJoin(this))
+                        {
+                            nextConstructionAssistanceSearchTime =
+                                Time.time + settings.resourceSearchRetrySeconds;
+                            return;
+                        }
+
+                        helpingConstructionSite = constructionSite;
+                        constructionAssistancePath = path;
+                        constructionWorkPlot = constructionSite.Plot;
+                        if (jobController != null)
+                        {
+                            jobController.ReleaseForagingResource();
+                        }
+
+                        ClearNoWorkBehavior();
+                        EnterBehavior(
+                            VillagerBehaviorMode.Building,
+                            settings.idleBehaviorDuration);
+                        SetCurrentBehaviorDescription("Going to help build a house");
+                    });
             }
 
-            ClearNoWorkBehavior();
-            EnterBehavior(VillagerBehaviorMode.Building, settings.idleBehaviorDuration);
-            SetCurrentBehaviorDescription("Going to help build a house");
+            return isConstructionAssistanceSearchPending;
         }
 
         if (helpingConstructionSite == null)
@@ -550,7 +618,16 @@ public class Villager : Combatant
         if (Vector2.Distance(transform.position, helpingConstructionSite.WorkPosition) > 0.1f)
         {
             SetCurrentBehaviorDescription("Going to help build a house");
-            MoveTo(helpingConstructionSite.WorkPosition, 0.1f);
+            if (constructionAssistancePath == null)
+            {
+                MoveTo(helpingConstructionSite.WorkPosition, 0.1f);
+            }
+            else
+            {
+                MoveToPrecomputedPath(constructionAssistancePath);
+                constructionAssistancePath = null;
+            }
+
             return true;
         }
 
@@ -574,6 +651,21 @@ public class Villager : Combatant
 
     internal void StopConstructionAssistance(HouseConstructionSite site)
     {
+        if (site == null || helpingConstructionSite == site)
+        {
+            MapManager mapManager = MapManager.Instance;
+            if (mapManager != null)
+            {
+                mapManager.CancelPathfindingRequest(this, "construction-assistance-target");
+            }
+
+            if (isConstructionAssistanceSearchPending)
+            {
+                isConstructionAssistanceSearchPending = false;
+                SetPathfindingDecisionWaiting(false);
+            }
+        }
+
         if (helpingConstructionSite == null
             || (site != null && helpingConstructionSite != site))
         {
@@ -601,6 +693,7 @@ public class Villager : Combatant
             constructionWorkPlot = null;
         }
 
+        constructionAssistancePath = null;
         EnterBehavior(
             VillagerBehaviorMode.Idle,
             settings != null ? settings.idleBehaviorDuration : 0.1f);
@@ -1504,7 +1597,10 @@ public class Villager : Combatant
         bool started = UpdateHousingOperation();
         if (HousingState != VillagerHousingState.Housed)
         {
-            SetCurrentBehaviorDescription(GetHousingBehaviorDescription());
+            SetCurrentBehaviorDescription(
+                isRoadSearchPending && !hasRoadTarget
+                    ? "Wandering while looking for a road"
+                    : GetHousingBehaviorDescription());
         }
 
         if (started)
@@ -1555,6 +1651,18 @@ public class Villager : Combatant
         return started;
     }
 
+    internal bool TryRunLowHealthRestOperation()
+    {
+        if (settings == null || Health >= settings.lowHealthRestHealthThreshold)
+        {
+            return false;
+        }
+
+        BeginLowHealthRest();
+        ApplyNoWorkDecision(true);
+        return true;
+    }
+
     internal bool TryRunCommunityStorageOperation()
     {
         if (!CanChooseCommunityStorageOperation)
@@ -1578,40 +1686,49 @@ public class Villager : Combatant
             return false;
         }
 
-        if (!storageSelector.TrySelectStorageForDeposit(
-                resourceInventory,
-                inventory,
-                equippedItem,
-                out storageTripTarget)
-            && !mapManager.TryCreateCommunityStorage(
-                this,
-                communityStorageSettings.dimensions,
-                out storageTripTarget))
-        {
-            nextCommunityStorageAttemptTime =
-                Time.time + settings.communityStorageSearchRetrySeconds;
-            return false;
-        }
+        return QueueStorageTargetSelection(
+            mapManager,
+            StorageTripPurpose.Deposit,
+            ResourceType.Food,
+            default(VillagerItemType),
+            succeeded =>
+            {
+                if (!succeeded)
+                {
+                    nextCommunityStorageAttemptTime =
+                        Time.time + settings.communityStorageSearchRetrySeconds;
+                    return;
+                }
 
-        ClearNoWorkBehavior();
-        storageTripPurpose = StorageTripPurpose.Deposit;
-        storageTripMadeProgress = false;
-        EnterBehavior(VillagerBehaviorMode.LoadingToStorage, settings.idleBehaviorDuration);
-        SetCurrentBehaviorDescription(GetStorageTripDescription());
-        return true;
+                BeginStorageTrip(StorageTripPurpose.Deposit);
+            });
     }
 
     internal bool TryRunLootPickupOperation(ResourceType? resourceType = null)
     {
         MapManager mapManager = MapManager.Instance;
-        DroppedLootSettings lootSettings = GameData.Instance.droppedLootSettings;
         if (mapManager == null
-            || lootSettings == null
             || !mapManager.TryGetNearestDroppedLoot(
                 this,
                 out DroppedLoot loot,
                 out _,
+                out MapManager.PathResult path,
                 resourceType))
+        {
+            return false;
+        }
+
+        return TryRunLootPickupOperation(loot, path);
+    }
+
+    internal bool TryRunLootPickupOperation(
+        DroppedLoot loot,
+        MapManager.PathResult path)
+    {
+        DroppedLootSettings lootSettings = GameData.Instance.droppedLootSettings;
+        if (loot == null
+            || !loot.IsAvailable
+            || lootSettings == null)
         {
             return false;
         }
@@ -1624,7 +1741,15 @@ public class Villager : Combatant
             > lootSettings.pickupDistance)
         {
             SetCurrentBehaviorDescription("Going to pick up dropped " + lootName);
-            MoveTo(loot.transform.position, lootSettings.pickupDistance);
+            if (path == null)
+            {
+                MoveTo(loot.transform.position, lootSettings.pickupDistance);
+            }
+            else
+            {
+                MoveToPrecomputedPath(path);
+            }
+
             return true;
         }
 
@@ -1640,8 +1765,8 @@ public class Villager : Combatant
 
     internal void ApplyNoWorkDecision(bool stayHome)
     {
-        // A work-fatigue rest must persist until the lower recovery threshold; do not reuse
-        // the cached idle-at-home decision to send the villager back to work early.
+        // A forced rest must persist until its recovery threshold, independent of the cached
+        // idle-at-home decision.
         stayHome = stayHome || isRestingFromWork;
         if (stayHome && HasHome)
         {
@@ -1665,9 +1790,11 @@ public class Villager : Combatant
             {
                 isAtHomeWithoutWork = false;
                 isRestingAtHome = false;
-                SetCurrentBehaviorDescription(isRestingFromWork
-                    ? "Going home to recover from work fatigue"
-                    : "Going home to wait for work");
+                SetCurrentBehaviorDescription(isRestingForLowHealth
+                    ? "Going home to recover from injuries"
+                    : isRestingFromWork
+                        ? "Going home to recover from work fatigue"
+                        : "Going home to wait for work");
                 MoveTo(homePosition, 0.1f);
                 return;
             }
@@ -1736,6 +1863,21 @@ public class Villager : Combatant
     internal void MoveToForagingPosition(Vector3 position, float arrivalDistance)
     {
         MoveTo(position, arrivalDistance);
+    }
+
+    internal void MoveToForagingPosition(
+        Vector3 position,
+        float arrivalDistance,
+        MapManager.PathResult path)
+    {
+        if (path == null)
+        {
+            MoveTo(position, arrivalDistance);
+        }
+        else
+        {
+            MoveToPrecomputedPath(path);
+        }
     }
 
     internal void PlayForagingMotion(GenderedArmMotion motion, float duration)
@@ -1909,17 +2051,21 @@ public class Villager : Combatant
             isWaitingToApproachResource = false;
         }
 
-        mapManager.GetResourceInteractionTarget(
-            gatheringResource,
-            resourceType,
-            transform.position,
-            settings.gatheringDistance,
-            out Vector3 interactionPosition,
-            out float interactionDistance);
+        if (gatheringPath == null)
+        {
+            ReleaseGatheringResource(mapManager);
+            nextGatheringResourceSearchTime =
+                Time.time + settings.resourceSearchRetrySeconds;
+            StopMoving();
+            return false;
+        }
+
+        Vector3 interactionPosition = gatheringPath.Destination;
+        float interactionDistance = gatheringPath.ArrivalDistance;
         if (Vector2.Distance(transform.position, interactionPosition) > interactionDistance)
         {
             gatheringTimer = 0f;
-            MoveTo(interactionPosition, interactionDistance);
+            MoveToPrecomputedPath(gatheringPath);
             return true;
         }
 
@@ -1966,6 +2112,14 @@ public class Villager : Combatant
 
     internal bool MoveToHouseWorkPosition(MapManager mapManager, HousePlotRecord plot)
     {
+        return MoveToHouseWorkPosition(mapManager, plot, null);
+    }
+
+    internal bool MoveToHouseWorkPosition(
+        MapManager mapManager,
+        HousePlotRecord plot,
+        MapManager.PathResult path)
+    {
         if (mapManager == null || plot == null)
         {
             StopMoving();
@@ -1975,7 +2129,15 @@ public class Villager : Combatant
         Vector3 workPosition = mapManager.GetHouseEntrancePosition(plot);
         if (Vector2.Distance(transform.position, workPosition) > 0.1f)
         {
-            MoveTo(workPosition, 0.1f);
+            if (path == null)
+            {
+                MoveTo(workPosition, 0.1f);
+            }
+            else
+            {
+                MoveToPrecomputedPath(path);
+            }
+
             return false;
         }
 
@@ -1988,6 +2150,29 @@ public class Villager : Combatant
         if (Vector2.Distance(transform.position, targetPosition) > arrivalDistance)
         {
             MoveTo(targetPosition, arrivalDistance);
+            return false;
+        }
+
+        StopMoving();
+        return true;
+    }
+
+    internal bool MoveToPosition(
+        Vector3 targetPosition,
+        float arrivalDistance,
+        MapManager.PathResult path)
+    {
+        if (Vector2.Distance(transform.position, targetPosition) > arrivalDistance)
+        {
+            if (path == null)
+            {
+                MoveTo(targetPosition, arrivalDistance);
+            }
+            else
+            {
+                MoveToPrecomputedPath(path);
+            }
+
             return false;
         }
 
@@ -2584,10 +2769,14 @@ public class Villager : Combatant
                 deltaTime,
                 settings.fatigueRecoveryPerSecond,
                 restFatigueThreshold);
-            if (Fatigue <= restFatigueThreshold && Health >= MaximumHealth)
+            bool hasRecovered = isRestingForLowHealth
+                ? Health >= settings.lowHealthRestHealthThreshold
+                : Fatigue <= restFatigueThreshold && Health >= MaximumHealth;
+            if (hasRecovered)
             {
                 isRestingAtHome = false;
                 isRestingFromWork = false;
+                isRestingForLowHealth = false;
             }
             return;
         }
@@ -2604,9 +2793,13 @@ public class Villager : Combatant
                 deltaTime,
                 settings.homelessIdleFatigueRecoveryPerSecond,
                 0f);
-            if (isRestingFromWork && Fatigue <= GetHomeRestFatigueThreshold())
+            bool hasRecovered = isRestingForLowHealth
+                ? Health >= settings.lowHealthRestHealthThreshold
+                : Fatigue <= GetHomeRestFatigueThreshold();
+            if (isRestingFromWork && hasRecovered)
             {
                 isRestingFromWork = false;
+                isRestingForLowHealth = false;
             }
 
             return;
@@ -2659,6 +2852,25 @@ public class Villager : Combatant
         isRestingFromWork = true;
         isRestingAtHome = false;
         SetCurrentBehaviorDescription("Resting to recover from work fatigue");
+    }
+
+    private void BeginLowHealthRest()
+    {
+        if (isRestingForLowHealth)
+        {
+            return;
+        }
+
+        if (jobController != null)
+        {
+            jobController.PauseJobWork();
+        }
+
+        StopConstructionAssistance();
+        isRestingFromWork = true;
+        isRestingForLowHealth = true;
+        isRestingAtHome = false;
+        SetCurrentBehaviorDescription("Resting to recover from injuries");
     }
 
     private float GetHomeRestFatigueThreshold()
@@ -3202,12 +3414,64 @@ public class Villager : Combatant
         MapManager mapManager = MapManager.Instance;
         DroppedLootSettings lootSettings = GameData.Instance.droppedLootSettings;
         if (mapManager == null
-            || lootSettings == null
-            || !mapManager.TryGetNearestDroppedLoot(
+            || lootSettings == null)
+        {
+            return false;
+        }
+
+        if (Time.time < nextDroppedFoodSearchTime)
+        {
+            return false;
+        }
+
+        if (!isDroppedFoodSearchPending)
+        {
+            isDroppedFoodSearchPending = true;
+            SetPathfindingDecisionWaiting(true);
+            mapManager.EnqueuePathfindingRequest(
                 this,
-                out DroppedLoot foodLoot,
-                out _,
-                ResourceType.Food))
+                "dropped-food-target",
+                () =>
+                {
+                    isDroppedFoodSearchPending = false;
+                    if (!isActiveAndEnabled)
+                    {
+                        return;
+                    }
+
+                    SetPathfindingDecisionWaiting(false);
+                    if (!isSeekingFood)
+                    {
+                        return;
+                    }
+
+                    if (mapManager.TryGetNearestDroppedLoot(
+                        this,
+                        out DroppedLoot foodLoot,
+                        out _,
+                        out MapManager.PathResult path,
+                        ResourceType.Food))
+                    {
+                        nextDroppedFoodSearchTime = 0f;
+                        TryCollectDroppedFood(foodLoot, path, lootSettings);
+                    }
+                    else
+                    {
+                        nextDroppedFoodSearchTime =
+                            Time.time + settings.resourceSearchRetrySeconds;
+                    }
+                });
+        }
+
+        return isDroppedFoodSearchPending;
+    }
+
+    private bool TryCollectDroppedFood(
+        DroppedLoot foodLoot,
+        MapManager.PathResult path,
+        DroppedLootSettings lootSettings)
+    {
+        if (foodLoot == null || !foodLoot.IsAvailable)
         {
             return false;
         }
@@ -3215,7 +3479,7 @@ public class Villager : Combatant
         if (Vector2.Distance(transform.position, foodLoot.transform.position)
             > lootSettings.pickupDistance)
         {
-            MoveTo(foodLoot.transform.position, lootSettings.pickupDistance);
+            MoveToPosition(foodLoot.transform.position, lootSettings.pickupDistance, path);
             return true;
         }
 
@@ -3270,21 +3534,30 @@ public class Villager : Combatant
         MapManager mapManager = MapManager.Instance;
         if (mapManager == null
             || mapManager.GetCommunityStorageAmount(resourceType) <= 0
-            || storageSelector == null
-            || !storageSelector.TrySelectStorageForWithdrawal(
-                resourceType,
-                out storageTripTarget))
+            || storageSelector == null)
         {
             return false;
         }
 
-        storageTripPurpose = purpose;
-        storageTripResourceType = resourceType;
-        storageTripRequestedAmount = requestedAmount;
-        storageTripMadeProgress = false;
-        EnterBehavior(VillagerBehaviorMode.LoadingToStorage, settings.idleBehaviorDuration);
-        SetCurrentBehaviorDescription(GetStorageTripDescription());
-        return true;
+        return QueueStorageTargetSelection(
+            mapManager,
+            purpose,
+            resourceType,
+            default(VillagerItemType),
+            succeeded =>
+            {
+                if (succeeded)
+                {
+                    storageTripResourceType = resourceType;
+                    storageTripRequestedAmount = requestedAmount;
+                    BeginStorageTrip(purpose);
+                }
+                else
+                {
+                    nextCommunityStorageAttemptTime =
+                        Time.time + settings.communityStorageSearchRetrySeconds;
+                }
+            });
     }
 
     internal bool TryBeginCommunityStorageItemWithdrawal(VillagerItemType itemType)
@@ -3292,28 +3565,40 @@ public class Villager : Combatant
         if (!System.Enum.IsDefined(typeof(VillagerItemType), itemType)
             || Time.time < nextCommunityStorageAttemptTime
             || storageTripPurpose != StorageTripPurpose.None
-            || storageSelector == null
-            || !storageSelector.TrySelectStorageForItemWithdrawal(
-                itemType,
-                out storageTripTarget))
+            || storageSelector == null)
         {
             return false;
         }
 
-        storageTripPurpose = StorageTripPurpose.JobItem;
-        storageTripItemType = itemType;
-        storageTripRequestedAmount = 1;
-        storageTripMadeProgress = false;
-        EnterBehavior(VillagerBehaviorMode.LoadingToStorage, settings.idleBehaviorDuration);
-        SetCurrentBehaviorDescription(GetStorageTripDescription());
-        return true;
+        MapManager mapManager = MapManager.Instance;
+        return mapManager != null
+            && QueueStorageTargetSelection(
+                mapManager,
+                StorageTripPurpose.JobItem,
+                ResourceType.Food,
+                itemType,
+                succeeded =>
+                {
+                    if (succeeded)
+                    {
+                        storageTripItemType = itemType;
+                        storageTripRequestedAmount = 1;
+                        BeginStorageTrip(StorageTripPurpose.JobItem);
+                    }
+                    else
+                    {
+                        nextCommunityStorageAttemptTime =
+                            Time.time + settings.communityStorageSearchRetrySeconds;
+                    }
+                });
     }
 
     internal bool HasReachableCommunityStorageItem(VillagerItemType itemType)
     {
+        MapManager mapManager = MapManager.Instance;
         return System.Enum.IsDefined(typeof(VillagerItemType), itemType)
-            && storageSelector != null
-            && storageSelector.TrySelectStorageForItemWithdrawal(itemType, out _);
+            && mapManager != null
+            && mapManager.GetCommunityStorageItemAmount(itemType) > 0;
     }
 
     private void UpdateCommunityStorageTrip()
@@ -3329,6 +3614,11 @@ public class Villager : Combatant
             && !TrySelectStorageTripTarget(mapManager))
         {
             FinishCommunityStorageTrip(storageTripMadeProgress);
+            return;
+        }
+
+        if (storageTripTarget == null)
+        {
             return;
         }
 
@@ -3350,7 +3640,8 @@ public class Villager : Combatant
 
         if (Vector2.Distance(transform.position, entrancePosition) > 0.1f)
         {
-            MoveTo(entrancePosition, 0.1f);
+            MoveToPosition(entrancePosition, 0.1f, storageTripPath);
+            storageTripPath = null;
             return;
         }
 
@@ -3570,36 +3861,147 @@ public class Villager : Combatant
             return false;
         }
 
-        if (storageTripPurpose == StorageTripPurpose.Deposit)
-        {
-            return storageSelector.TrySelectStorageForDeposit(
-                    resourceInventory,
-                    inventory,
-                    equippedItem,
-                    out storageTripTarget)
-                || mapManager.TryCreateCommunityStorage(
-                    this,
-                    communityStorageSettings.dimensions,
-                    out storageTripTarget);
-        }
-
-        if (storageTripPurpose == StorageTripPurpose.JobItem)
-        {
-            return storageSelector.TrySelectStorageForItemWithdrawal(
-                storageTripItemType,
-                out storageTripTarget);
-        }
-
-        return storageSelector.TrySelectStorageForWithdrawal(
+        return QueueStorageTargetSelection(
+            mapManager,
+            storageTripPurpose,
             storageTripResourceType,
-            out storageTripTarget);
+            storageTripItemType,
+            succeeded =>
+            {
+                if (!succeeded)
+                {
+                    FinishCommunityStorageTrip(storageTripMadeProgress);
+                }
+            });
+    }
+
+    private bool QueueStorageTargetSelection(
+        MapManager mapManager,
+        StorageTripPurpose purpose,
+        ResourceType resourceType,
+        VillagerItemType itemType,
+        System.Action<bool> completed)
+    {
+        if (mapManager == null
+            || purpose == StorageTripPurpose.None
+            || storageSelector == null)
+        {
+            return false;
+        }
+
+        if (isStorageTargetSelectionPending)
+        {
+            return pendingStorageTargetPurpose == purpose;
+        }
+
+        bool isActiveTrip = storageTripPurpose != StorageTripPurpose.None;
+        isStorageTargetSelectionPending = true;
+        pendingStorageTargetPurpose = purpose;
+        pendingStorageSelectionForActiveTrip = isActiveTrip;
+        SetPathfindingDecisionWaiting(true);
+        if (!mapManager.EnqueuePathfindingRequest(
+                this,
+                "storage-target",
+                () =>
+                {
+                    isStorageTargetSelectionPending = false;
+                    if (!isActiveAndEnabled)
+                    {
+                        return;
+                    }
+
+                    SetPathfindingDecisionWaiting(false);
+                    bool stillExpectedTrip = pendingStorageSelectionForActiveTrip
+                        ? storageTripPurpose == purpose
+                        : storageTripPurpose == StorageTripPurpose.None;
+                    pendingStorageSelectionForActiveTrip = false;
+                    if (!stillExpectedTrip)
+                    {
+                        return;
+                    }
+
+                    bool foundStorage;
+                    if (purpose == StorageTripPurpose.Deposit)
+                    {
+                        foundStorage = storageSelector.TrySelectStorageForDeposit(
+                            resourceInventory,
+                            inventory,
+                            equippedItem,
+                            out storageTripTarget,
+                            out storageTripPath);
+                        if (!foundStorage)
+                        {
+                            foundStorage = mapManager.TryCreateCommunityStorage(
+                                this,
+                                communityStorageSettings.dimensions,
+                                out storageTripTarget);
+                            storageTripPath = null;
+                        }
+                    }
+                    else if (purpose == StorageTripPurpose.JobItem)
+                    {
+                        foundStorage = storageSelector.TrySelectStorageForItemWithdrawal(
+                            itemType,
+                            out storageTripTarget,
+                            out storageTripPath);
+                    }
+                    else
+                    {
+                        foundStorage = storageSelector.TrySelectStorageForWithdrawal(
+                            resourceType,
+                            out storageTripTarget,
+                            out storageTripPath);
+                    }
+
+                    if (!foundStorage)
+                    {
+                        storageTripTarget = null;
+                        storageTripPath = null;
+                    }
+
+                    if (completed != null)
+                    {
+                        completed(foundStorage);
+                    }
+                }))
+        {
+            isStorageTargetSelectionPending = false;
+            pendingStorageSelectionForActiveTrip = false;
+            SetPathfindingDecisionWaiting(false);
+            return false;
+        }
+
+        return true;
+    }
+
+    private void BeginStorageTrip(StorageTripPurpose purpose)
+    {
+        ClearNoWorkBehavior();
+        storageTripPurpose = purpose;
+        storageTripMadeProgress = false;
+        EnterBehavior(VillagerBehaviorMode.LoadingToStorage, settings.idleBehaviorDuration);
+        SetCurrentBehaviorDescription(GetStorageTripDescription());
     }
 
     private void FinishCommunityStorageTrip(bool succeeded)
     {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager != null)
+        {
+            mapManager.CancelPathfindingRequest(this, "storage-target");
+        }
+
+        if (isStorageTargetSelectionPending)
+        {
+            isStorageTargetSelectionPending = false;
+            pendingStorageSelectionForActiveTrip = false;
+            SetPathfindingDecisionWaiting(false);
+        }
+
         StorageTripPurpose completedPurpose = storageTripPurpose;
         storageTripPurpose = StorageTripPurpose.None;
         storageTripTarget = null;
+        storageTripPath = null;
         storageTripRequestedAmount = 0;
         storageTripMadeProgress = false;
         if (!succeeded)
@@ -3703,13 +4105,7 @@ public class Villager : Combatant
 
     private bool HasPreferredDroppedLootNearby()
     {
-        MapManager mapManager = MapManager.Instance;
-        return mapManager != null
-            && mapManager.TryGetNearestDroppedLoot(
-                this,
-                out DroppedLoot ignoredLoot,
-                out bool preferredForVillager)
-            && preferredForVillager;
+        return brain != null && brain.HasPreferredLootTarget;
     }
 
     private void UpdateFindingRoad()
@@ -3738,11 +4134,13 @@ public class Villager : Combatant
 
             isWaitingForRoadReaction = false;
             hasRoadTarget = false;
+            roadTargetPath = null;
         }
 
         if (hasRoadTarget && HasFailedPathRequest)
         {
             hasRoadTarget = false;
+            roadTargetPath = null;
             StopMoving();
             RegisterHousingSearchFailure();
             if (isWaitingForRoadChange)
@@ -3751,18 +4149,54 @@ public class Villager : Combatant
             }
         }
 
-        bool foundRoad = mapManager.TryGetClosestRoadPoint(
-            transform.position,
-            out Vector3 closestRoadPoint,
-            out float roadDistance);
-        if (foundRoad && roadDistance <= settings.roadDetectionDistance)
+        bool foundRoad = hasRoadTarget;
+        float roadDistance = hasRoadTarget
+            ? Vector2.Distance(transform.position, roadTargetPosition)
+            : float.PositiveInfinity;
+        if (!hasRoadTarget)
         {
-            if (!hasRoadTarget)
+            if (!isRoadSearchPending)
             {
-                roadTargetPosition = closestRoadPoint;
-                hasRoadTarget = true;
+                isRoadSearchPending = true;
+                SetPathfindingDecisionWaiting(true);
+                mapManager.EnqueuePathfindingRequest(
+                    this,
+                    "road-target",
+                    () =>
+                    {
+                        isRoadSearchPending = false;
+                        if (!isActiveAndEnabled)
+                        {
+                            return;
+                        }
+
+                        SetPathfindingDecisionWaiting(false);
+                        if (HousingState != VillagerHousingState.FindingRoad)
+                        {
+                            return;
+                        }
+
+                        hasRoadTarget = mapManager.TryGetClosestReachableRoadPoint(
+                            transform.position,
+                            PrioritizeRoadPaths,
+                            out roadTargetPosition,
+                            out _,
+                            out roadTargetPath);
+                        if (!hasRoadTarget)
+                        {
+                            roadTargetPath = null;
+                            RegisterHousingSearchFailure();
+                        }
+                    });
             }
 
+            SetMovementSpeed(DefaultMovementSpeed);
+            MoveAround();
+            return;
+        }
+
+        if (foundRoad && roadDistance <= settings.roadDetectionDistance)
+        {
             if (!isWaitingToClaimPlot)
             {
                 isWaitingToClaimPlot = true;
@@ -3790,21 +4224,16 @@ public class Villager : Combatant
         IsLookingForStreet = true;
         if (foundRoad)
         {
-            if (!hasRoadTarget)
-            {
-                roadTargetPosition = closestRoadPoint;
-                hasRoadTarget = true;
-            }
-
             isInMovementPhase = false;
             SetMovementSpeed(Vector2.Distance(transform.position, roadTargetPosition) <= settings.roadSearchDistance
                 ? DefaultMovementSpeed
                 : settings.runningSpeed);
-            MoveTo(roadTargetPosition);
+            MoveToPrecomputedPath(roadTargetPath);
             return;
         }
 
         hasRoadTarget = false;
+        roadTargetPath = null;
         RegisterHousingSearchFailure();
         if (isWaitingForRoadChange)
         {
@@ -3933,18 +4362,22 @@ public class Villager : Combatant
             isWaitingToApproachResource = false;
         }
 
-        mapManager.GetResourceInteractionTarget(
-            gatheringResource,
-            missingCost.resourceType,
-            transform.position,
-            settings.gatheringDistance,
-            out Vector3 interactionPosition,
-            out float interactionDistance);
+        if (gatheringPath == null)
+        {
+            ReleaseGatheringResource(mapManager);
+            nextGatheringResourceSearchTime =
+                Time.time + settings.resourceSearchRetrySeconds;
+            StopMoving();
+            return;
+        }
+
+        Vector3 interactionPosition = gatheringPath.Destination;
+        float interactionDistance = gatheringPath.ArrivalDistance;
         float distance = Vector2.Distance(transform.position, interactionPosition);
         if (distance > interactionDistance)
         {
             gatheringTimer = 0f;
-            MoveTo(interactionPosition, interactionDistance);
+            MoveToPrecomputedPath(gatheringPath);
             return;
         }
 
@@ -5046,23 +5479,40 @@ public class Villager : Combatant
             return false;
         }
 
-        if (!mapManager.TryGetClosestReachableResourceObject(
-                this,
-                resourceType,
-                transform.position,
-                hasAxe,
-                unreachableGatheringResources,
-                settings.gatheringDistance,
-                false,
-                out gatheringResource))
+        if (isGatheringResourceSearchPending)
         {
-            nextGatheringResourceSearchTime =
-                Time.time + settings.resourceSearchRetrySeconds;
             return false;
         }
 
-        nextGatheringResourceSearchTime = 0f;
-        return true;
+        isGatheringResourceSearchPending = true;
+        SetPathfindingDecisionWaiting(true);
+        mapManager.EnqueuePathfindingRequest(
+            this,
+            "gathering-resource-target",
+            () =>
+            {
+                isGatheringResourceSearchPending = false;
+                if (!isActiveAndEnabled)
+                {
+                    return;
+                }
+
+                SetPathfindingDecisionWaiting(false);
+                bool foundResource = mapManager.TryGetClosestReachableResourceObject(
+                    this,
+                    resourceType,
+                    transform.position,
+                    hasAxe,
+                    unreachableGatheringResources,
+                    settings.gatheringDistance,
+                    false,
+                    out gatheringResource,
+                    out gatheringPath);
+                nextGatheringResourceSearchTime = foundResource
+                    ? 0f
+                    : Time.time + settings.resourceSearchRetrySeconds;
+            });
+        return false;
     }
 
     private void UpdateGatheringResourceSearchRevisions(MapManager mapManager)
@@ -5109,6 +5559,7 @@ public class Villager : Combatant
         }
 
         gatheringResource = null;
+        gatheringPath = null;
         isWaitingToApproachResource = false;
         resourceReactionTimer = 0f;
     }
@@ -5162,11 +5613,14 @@ public class Villager : Combatant
         }
         else
         {
-            Move(UnityEngine.Random.Range(0f, 360f));
-            isInMovementPhase = true;
-            movementPhaseTimer = UnityEngine.Random.Range(
-                MovementDurationRange.x,
-                MovementDurationRange.y);
+            isInMovementPhase = MoveRandomly();
+            movementPhaseTimer = isInMovementPhase
+                ? UnityEngine.Random.Range(
+                    MovementDurationRange.x,
+                    MovementDurationRange.y)
+                : UnityEngine.Random.Range(
+                    IdleDurationRange.x,
+                    IdleDurationRange.y);
         }
     }
 
@@ -5291,6 +5745,7 @@ public class Villager : Combatant
         MapManager mapManager = MapManager.Instance;
         if (mapManager != null)
         {
+            mapManager.CancelPathfindingRequests(this);
             mapManager.ReleaseHousePlot(this);
             mapManager.ReleaseResourceReservation(gatheringResource, this);
         }

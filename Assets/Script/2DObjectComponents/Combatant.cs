@@ -14,6 +14,7 @@ public abstract class Combatant : Mover
     private SpriteRenderer[] damageFlashRenderers;
     private Color[] damageFlashOriginalColors;
     private Combatant currentTarget;
+    private MapManager.PathResult currentTargetPath;
     private Combatant cooldownAlignmentTarget;
     private float health;
     private float damageFlashDurationSeconds;
@@ -32,6 +33,8 @@ public abstract class Combatant : Mover
     private float combatStatusLogTimer;
     private string combatMovementPurpose = "approaching target";
     private bool loggedCombatPathFailure;
+    private bool isEnemyDetectionPending;
+    private bool isCooldownAlignmentPending;
 
     public int FactionId
     {
@@ -158,6 +161,7 @@ public abstract class Combatant : Mover
                 || !CanTargetCombatant(currentTarget)))
         {
             currentTarget = null;
+            currentTargetPath = null;
             ResetCooldownAlignment();
             StopMoving();
             SetMovementSpeed(DefaultMovementSpeed);
@@ -172,12 +176,48 @@ public abstract class Combatant : Mover
         if (currentTarget == null)
         {
             detectionTimer -= Time.deltaTime;
-            if (detectionTimer <= 0f)
+            if (detectionTimer <= 0f && !isEnemyDetectionPending)
             {
-                EngageTarget(FindEnemyInDetectionRange(), false);
-                detectionTimer = Mathf.Max(
-                    Time.deltaTime,
-                    DetectionReactionTime * combatSettings.detectionIntervalReactionTimeMultiplier);
+                MapManager mapManager = MapManager.Instance;
+                if (mapManager != null)
+                {
+                    isEnemyDetectionPending = true;
+                    if (this is Villager waitingVillager)
+                    {
+                        waitingVillager.SetPathfindingDecisionWaiting(true);
+                    }
+
+                    mapManager.EnqueuePathfindingRequest(
+                        this,
+                        "combat-detection",
+                        () =>
+                        {
+                            isEnemyDetectionPending = false;
+                            if (!isActiveAndEnabled || !IsAlive)
+                            {
+                                return;
+                            }
+
+                            if (this is Villager searchingVillager)
+                            {
+                                searchingVillager.SetPathfindingDecisionWaiting(false);
+                            }
+
+                            if (currentTarget == null)
+                            {
+                                EngageTarget(
+                                    FindEnemyInDetectionRange(
+                                        out MapManager.PathResult path),
+                                    false,
+                                    path);
+                            }
+
+                            detectionTimer = Mathf.Max(
+                                Time.deltaTime,
+                                DetectionReactionTime
+                                    * combatSettings.detectionIntervalReactionTimeMultiplier);
+                        });
+                }
             }
         }
 
@@ -218,6 +258,7 @@ public abstract class Combatant : Mover
 
         factionId = newFactionId;
         currentTarget = null;
+        currentTargetPath = null;
         ResetCooldownAlignment();
         StopMoving();
         SetMovementSpeed(DefaultMovementSpeed);
@@ -242,6 +283,7 @@ public abstract class Combatant : Mover
         health = settings.maximumHealth;
         IsAlive = true;
         currentTarget = null;
+        currentTargetPath = null;
         ResetCooldownAlignment();
         detectionTimer = 0f;
         combatStatusLogTimer = 0f;
@@ -424,8 +466,9 @@ public abstract class Combatant : Mover
     {
     }
 
-    private Combatant FindEnemyInDetectionRange()
+    private Combatant FindEnemyInDetectionRange(out MapManager.PathResult selectedPath)
     {
+        selectedPath = null;
         if (IsCowardVillager)
         {
             return null;
@@ -440,7 +483,14 @@ public abstract class Combatant : Mover
         Vector2Int ownCell = WorldPositionToGridCell(transform.position, gridCellSize);
         Vector2Int forward = FacingDirection;
         Combatant detected = null;
-        int nearestDistanceSquared = int.MaxValue;
+        List<KeyValuePair<float, Combatant>> candidates =
+            new List<KeyValuePair<float, Combatant>>();
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            return null;
+        }
+
         for (int index = activeCombatants.Count - 1; index >= 0; index--)
         {
             Combatant candidate = activeCombatants[index];
@@ -474,18 +524,59 @@ public abstract class Combatant : Mover
                 continue;
             }
 
-            int distanceSquared = offset.sqrMagnitude;
-            if (distanceSquared < nearestDistanceSquared)
+            candidates.Add(new KeyValuePair<float, Combatant>(
+                Vector2.Distance(transform.position, candidate.transform.position),
+                candidate));
+        }
+
+        candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        Combatant fallbackTarget = null;
+        MapManager.PathResult fallbackPath = null;
+        float fallbackRatio = float.PositiveInfinity;
+        int candidateCount = Mathf.Min(
+            GameData.Instance.mapSettings.targetPathSearchCandidateLimit,
+            candidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            Combatant candidate = candidates[index].Value;
+            if (!mapManager.TryFindPath(
+                    transform.position,
+                    candidate.transform.position,
+                    AttackRange,
+                    out MapManager.PathResult candidatePath,
+                    false)
+                || candidatePath == null
+                || candidatePath.Waypoints == null
+                || candidatePath.Waypoints.Count == 0)
+            {
+                continue;
+            }
+
+            float detourRatio = GetTargetPathDetourRatio(candidatePath);
+            if (IsPathWithinTargetDetourRatio(candidatePath))
             {
                 detected = candidate;
-                nearestDistanceSquared = distanceSquared;
+                selectedPath = candidatePath;
+                return detected;
+            }
+
+            if (detourRatio < fallbackRatio)
+            {
+                fallbackRatio = detourRatio;
+                fallbackTarget = candidate;
+                fallbackPath = candidatePath;
             }
         }
 
+        detected = fallbackTarget;
+        selectedPath = fallbackPath;
         return detected;
     }
 
-    private void EngageTarget(Combatant target, bool prioritize)
+    private void EngageTarget(
+        Combatant target,
+        bool prioritize,
+        MapManager.PathResult targetPath = null)
     {
         if (!IsValidEnemy(target)
             || (currentTarget != null && currentTarget != target && !prioritize))
@@ -501,6 +592,7 @@ public abstract class Combatant : Mover
         bool enteringCombat = !IsCombatEngaged;
         ResetCooldownAlignment();
         currentTarget = target;
+        currentTargetPath = targetPath;
         combatStatusLogTimer = 0f;
         combatMovementPurpose = "approaching target";
         loggedCombatPathFailure = false;
@@ -558,7 +650,17 @@ public abstract class Combatant : Mover
         MapManager mapManager,
         out Monster monster)
     {
+        return TryFindNearestCombatTarget(villager, mapManager, out monster, out _);
+    }
+
+    internal static bool TryFindNearestCombatTarget(
+        Villager villager,
+        MapManager mapManager,
+        out Monster monster,
+        out MapManager.PathResult selectedPath)
+    {
         monster = null;
+        selectedPath = null;
         if (villager == null
             || !villager.IsAlive
             || !villager.isActiveAndEnabled
@@ -568,8 +670,8 @@ public abstract class Combatant : Mover
             return false;
         }
 
-        float nearestDistanceSquared = float.PositiveInfinity;
-        float attackApproachDistance = villager.AttackRange + mapManager.GridCellSize;
+        List<KeyValuePair<float, Monster>> candidates =
+            new List<KeyValuePair<float, Monster>>();
         for (int index = activeCombatants.Count - 1; index >= 0; index--)
         {
             Combatant combatant = activeCombatants[index];
@@ -585,27 +687,72 @@ public abstract class Combatant : Mover
                 continue;
             }
 
+            candidates.Add(new KeyValuePair<float, Monster>(
+                Vector2.Distance(villager.transform.position, candidate.transform.position),
+                candidate));
+        }
+
+        candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        Monster fallbackTarget = null;
+        MapManager.PathResult fallbackPath = null;
+        float fallbackRatio = float.PositiveInfinity;
+        int candidateCount = Mathf.Min(
+            GameData.Instance.mapSettings.targetPathSearchCandidateLimit,
+            candidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            Monster candidate = candidates[index].Value;
             if (!mapManager.TryFindPath(
                     villager.transform.position,
                     candidate.transform.position,
-                    attackApproachDistance,
-                    out List<Vector3> waypoints)
-                || waypoints == null
-                || waypoints.Count == 0)
+                    villager.AttackRange,
+                    out MapManager.PathResult candidatePath,
+                    false)
+                || candidatePath == null
+                || candidatePath.Waypoints == null
+                || candidatePath.Waypoints.Count == 0)
             {
                 continue;
             }
 
-            float distanceSquared =
-                ((Vector2)candidate.transform.position - (Vector2)villager.transform.position).sqrMagnitude;
-            if (distanceSquared < nearestDistanceSquared)
+            float detourRatio = GetTargetPathDetourRatio(candidatePath);
+            if (detourRatio <= GameData.Instance.mapSettings.targetPathDetourRatio)
             {
-                nearestDistanceSquared = distanceSquared;
                 monster = candidate;
+                selectedPath = candidatePath;
+                return true;
+            }
+
+            if (detourRatio < fallbackRatio)
+            {
+                fallbackRatio = detourRatio;
+                fallbackTarget = candidate;
+                fallbackPath = candidatePath;
             }
         }
 
+        monster = fallbackTarget;
+        selectedPath = fallbackPath;
         return monster != null;
+    }
+
+    private static float GetTargetPathDetourRatio(MapManager.PathResult path)
+    {
+        float straightLineDistance = Vector2.Distance(path.StartPosition, path.Destination);
+        if (straightLineDistance <= Mathf.Epsilon)
+        {
+            return path.Length <= Mathf.Epsilon ? 1f : float.PositiveInfinity;
+        }
+
+        return path.Length / straightLineDistance;
+    }
+
+    private static bool IsPathWithinTargetDetourRatio(MapManager.PathResult path)
+    {
+        return path != null
+            && GameData.Instance.mapSettings != null
+            && GetTargetPathDetourRatio(path)
+                <= GameData.Instance.mapSettings.targetPathDetourRatio;
     }
 
     private void CallForHelp(Combatant enemy)
@@ -662,12 +809,38 @@ public abstract class Combatant : Mover
             && targetDistance <= AttackRange * 1.5f;
         if (shouldAlignDuringCooldown)
         {
+            currentTargetPath = null;
             if (cooldownAlignmentTarget != target)
             {
                 cooldownAlignmentTarget = target;
-                cooldownAlignmentSide = TryFindShorterCooldownAlignmentSide(target, out float side)
-                    ? side
-                    : 0f;
+                cooldownAlignmentSide = 0f;
+                isCooldownAlignmentPending = true;
+                MapManager mapManager = MapManager.Instance;
+                if (mapManager != null)
+                {
+                    mapManager.EnqueuePathfindingRequest(
+                        this,
+                        "combat-alignment",
+                        () =>
+                        {
+                            isCooldownAlignmentPending = false;
+                            if (!isActiveAndEnabled
+                                || currentTarget != target
+                                || !target.IsAlive)
+                            {
+                                return;
+                            }
+
+                            cooldownAlignmentSide =
+                                TryFindShorterCooldownAlignmentSide(target, out float side)
+                                    ? side
+                                    : 0f;
+                        });
+                }
+                else
+                {
+                    isCooldownAlignmentPending = false;
+                }
             }
 
             if (cooldownAlignmentSide != 0f)
@@ -697,13 +870,22 @@ public abstract class Combatant : Mover
         combatMovementPurpose = "approaching target";
         if (targetDistance <= AttackRange)
         {
+            currentTargetPath = null;
             StopMoving();
             loggedCombatPathFailure = false;
             return;
         }
 
         UpdateFacingFromDirection(target.transform.position - transform.position);
-        MoveToMovingTarget(target.transform.position, AttackRange);
+        if (currentTargetPath != null)
+        {
+            MoveToPrecomputedPath(currentTargetPath);
+            currentTargetPath = null;
+        }
+        else
+        {
+            MoveToMovingTarget(target.transform.position, AttackRange);
+        }
         if (HasFailedPathRequest)
         {
             LogCombatPathFailure(target);
@@ -778,8 +960,15 @@ public abstract class Combatant : Mover
 
     private void ResetCooldownAlignment()
     {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager != null)
+        {
+            mapManager.CancelPathfindingRequest(this, "combat-alignment");
+        }
+
         cooldownAlignmentTarget = null;
         cooldownAlignmentSide = 0f;
+        isCooldownAlignmentPending = false;
     }
 
     private void LogCombatPathFailure(Combatant target)
@@ -1082,6 +1271,7 @@ public abstract class Combatant : Mover
         combatStatusLogTimer = 0f;
         activeCombatants.Remove(this);
         currentTarget = null;
+        currentTargetPath = null;
         detectionTimer = 0f;
         loggedCombatPathFailure = false;
         ResetAttack(false);

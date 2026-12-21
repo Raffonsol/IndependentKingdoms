@@ -9,6 +9,7 @@ public class VillagerBrain : MonoBehaviour
         Productive,
         CommunityStorage,
         ConstructionAssistance,
+        HealthRest,
         Loot
     }
 
@@ -20,6 +21,17 @@ public class VillagerBrain : MonoBehaviour
     private Operation activeOperation;
     private VillagerHousingState observedHousingState;
     private JobType observedJobAssignment;
+    private DroppedLoot selectedLootTarget;
+    private MapManager.PathResult selectedLootPath;
+    private bool selectedLootPreferred;
+    private int selectedLootRevision = -1;
+    private int selectedLootPathfindingRevision = -1;
+    private bool isLootSearchPending;
+
+    public bool HasPreferredLootTarget
+    {
+        get { return selectedLootTarget != null && selectedLootPreferred; }
+    }
 
     public void Initialize(Villager owner, VillagerSettings villagerSettings)
     {
@@ -106,6 +118,22 @@ public class VillagerBrain : MonoBehaviour
             productivePriority =
                 settings.productiveOperationPriorityWhileMissingRequiredItem;
         }
+
+        if (villager.Health < settings.lowHealthRestHealthThreshold)
+        {
+            float healthRestPriority = Mathf.Max(
+                settings.lowHealthRestOperationPriority,
+                productivePriority + 1f);
+            if (healthRestPriority > foodPriority
+                && villager.TryRunLowHealthRestOperation())
+            {
+                hasActiveOperation = true;
+                activeOperation = Operation.HealthRest;
+                ResetNoWorkDecision();
+                return;
+            }
+        }
+
         float communityStoragePriority = float.NegativeInfinity;
         if (communityStorageAvailable)
         {
@@ -161,12 +189,9 @@ public class VillagerBrain : MonoBehaviour
                 && villager.Fatigue >= settings.homeRestStartFatigueThreshold);
         if (!isCriticalFatigueRest
             && mapManager != null
-            && mapManager.TryGetNearestDroppedLoot(
-                villager,
-                out DroppedLoot ignoredLoot,
-                out bool preferredForVillager))
+            && TryEnsureLootTarget(mapManager))
         {
-            lootPriority = preferredForVillager
+            lootPriority = selectedLootPreferred
                 ? settings.preferredLootPickupOperationPriority
                 : settings.lootPickupOperationPriority;
         }
@@ -341,16 +366,76 @@ public class VillagerBrain : MonoBehaviour
                     villager.Hunger > settings.emergencyFoodHungerThreshold);
             case Operation.Productive:
                 return villager.TryRunProductiveOperation();
+            case Operation.HealthRest:
+                return villager.TryRunLowHealthRestOperation();
             case Operation.CommunityStorage:
                 return villager.TryRunCommunityStorageOperation();
             case Operation.ConstructionAssistance:
                 return villager.TryRunConstructionAssistance();
             case Operation.Loot:
-                return villager.TryRunLootPickupOperation();
+                return villager.TryRunLootPickupOperation(
+                    selectedLootTarget,
+                    selectedLootPath);
             default:
                 Debug.LogError("VillagerBrain received an unsupported operation.", this);
                 return false;
         }
+    }
+
+    private bool TryEnsureLootTarget(MapManager mapManager)
+    {
+        if (selectedLootTarget == null
+            && selectedLootRevision == mapManager.DroppedLootRevision
+            && selectedLootPathfindingRevision == mapManager.PathfindingRevision)
+        {
+            return false;
+        }
+
+        if (selectedLootTarget != null
+            && selectedLootTarget.IsAvailable
+            && selectedLootPath != null
+            && selectedLootPath.PathfindingRevision == mapManager.PathfindingRevision
+            && selectedLootRevision == mapManager.DroppedLootRevision)
+        {
+            return true;
+        }
+
+        selectedLootTarget = null;
+        selectedLootPath = null;
+        selectedLootPreferred = false;
+        if (!isLootSearchPending)
+        {
+            isLootSearchPending = true;
+            villager.SetPathfindingDecisionWaiting(true);
+            mapManager.EnqueuePathfindingRequest(
+                this,
+                "loot-target",
+                () =>
+                {
+                    isLootSearchPending = false;
+                    if (villager == null || !villager.isActiveAndEnabled)
+                    {
+                        return;
+                    }
+
+                    villager.SetPathfindingDecisionWaiting(false);
+                    bool foundLoot = mapManager.TryGetNearestDroppedLoot(
+                        villager,
+                        out selectedLootTarget,
+                        out selectedLootPreferred,
+                        out selectedLootPath);
+                    selectedLootRevision = mapManager.DroppedLootRevision;
+                    selectedLootPathfindingRevision = mapManager.PathfindingRevision;
+                    if (!foundLoot)
+                    {
+                        selectedLootTarget = null;
+                        selectedLootPath = null;
+                        selectedLootPreferred = false;
+                    }
+                });
+        }
+
+        return false;
     }
 
     private static void OrderByPriority(

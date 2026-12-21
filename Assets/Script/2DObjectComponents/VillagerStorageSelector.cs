@@ -20,9 +20,11 @@ public class VillagerStorageSelector : MonoBehaviour
         IReadOnlyList<VillagerResourceEntry> resourceInventory,
         IReadOnlyList<VillagerInventoryEntry> itemInventory,
         VillagerItemType? equippedItem,
-        out CommunityStorage storage)
+        out CommunityStorage storage,
+        out MapManager.PathResult selectedPath)
     {
         storage = null;
+        selectedPath = null;
         if (villager == null
             || resourceInventory == null
             || itemInventory == null
@@ -32,7 +34,8 @@ public class VillagerStorageSelector : MonoBehaviour
         }
 
         MapManager mapManager = MapManager.Instance;
-        float nearestDistanceSquared = float.PositiveInfinity;
+        List<KeyValuePair<float, CommunityStorage>> candidates =
+            new List<KeyValuePair<float, CommunityStorage>>();
         foreach (CommunityStorage candidate in mapManager.CommunityStorages)
         {
             if (candidate == null
@@ -47,15 +50,60 @@ public class VillagerStorageSelector : MonoBehaviour
                 continue;
             }
 
-            float distanceSquared =
-                ((Vector2)villager.transform.position - (Vector2)entrancePosition).sqrMagnitude;
-            if (distanceSquared < nearestDistanceSquared)
+            candidates.Add(new KeyValuePair<float, CommunityStorage>(
+                Vector2.Distance(villager.transform.position, entrancePosition),
+                candidate));
+        }
+
+        candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        CommunityStorage fallbackStorage = null;
+        MapManager.PathResult fallbackPath = null;
+        float fallbackRatio = float.PositiveInfinity;
+        int candidateCount = Mathf.Min(
+            GameData.Instance.mapSettings.targetPathSearchCandidateLimit,
+            candidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            CommunityStorage candidate = candidates[index].Value;
+            if (!mapManager.TryGetCommunityStorageEntrancePosition(
+                    candidate,
+                    out Vector3 entrancePosition)
+                || !mapManager.TryFindPath(
+                    villager.transform.position,
+                    entrancePosition,
+                    0.1f,
+                    out MapManager.PathResult candidatePath,
+                    villager.PrioritizesRoadPaths)
+                || candidatePath == null
+                || candidatePath.Waypoints == null
+                || candidatePath.Waypoints.Count == 0)
             {
-                nearestDistanceSquared = distanceSquared;
+                continue;
+            }
+
+            float straightLineDistance = Vector2.Distance(
+                candidatePath.StartPosition,
+                candidatePath.Destination);
+            float detourRatio = straightLineDistance <= Mathf.Epsilon
+                ? (candidatePath.Length <= Mathf.Epsilon ? 1f : float.PositiveInfinity)
+                : candidatePath.Length / straightLineDistance;
+            if (detourRatio <= GameData.Instance.mapSettings.targetPathDetourRatio)
+            {
                 storage = candidate;
+                selectedPath = candidatePath;
+                return true;
+            }
+
+            if (detourRatio < fallbackRatio)
+            {
+                fallbackRatio = detourRatio;
+                fallbackStorage = candidate;
+                fallbackPath = candidatePath;
             }
         }
 
+        storage = fallbackStorage;
+        selectedPath = fallbackPath;
         return storage != null;
     }
 
@@ -77,16 +125,19 @@ public class VillagerStorageSelector : MonoBehaviour
 
     public bool TrySelectStorageForWithdrawal(
         ResourceType resourceType,
-        out CommunityStorage storage)
+        out CommunityStorage storage,
+        out MapManager.PathResult selectedPath)
     {
         storage = null;
+        selectedPath = null;
         if (villager == null || MapManager.Instance == null)
         {
             return false;
         }
 
         MapManager mapManager = MapManager.Instance;
-        float nearestDistanceSquared = float.PositiveInfinity;
+        List<KeyValuePair<float, CommunityStorage>> candidates =
+            new List<KeyValuePair<float, CommunityStorage>>();
         foreach (CommunityStorage candidate in mapManager.CommunityStorages)
         {
             if (candidate == null
@@ -99,30 +150,78 @@ public class VillagerStorageSelector : MonoBehaviour
                 continue;
             }
 
-            float distanceSquared =
-                ((Vector2)villager.transform.position - (Vector2)entrancePosition).sqrMagnitude;
-            if (distanceSquared < nearestDistanceSquared)
+            candidates.Add(new KeyValuePair<float, CommunityStorage>(
+                Vector2.Distance(villager.transform.position, entrancePosition),
+                candidate));
+        }
+
+        candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        CommunityStorage fallbackStorage = null;
+        MapManager.PathResult fallbackPath = null;
+        float fallbackRatio = float.PositiveInfinity;
+        int candidateCount = Mathf.Min(
+            GameData.Instance.mapSettings.targetPathSearchCandidateLimit,
+            candidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            CommunityStorage candidate = candidates[index].Value;
+            if (!mapManager.TryGetCommunityStorageEntrancePosition(
+                    candidate,
+                    out Vector3 entrancePosition)
+                || !mapManager.TryFindPath(
+                    villager.transform.position,
+                    entrancePosition,
+                    0.1f,
+                    out MapManager.PathResult candidatePath,
+                    villager.PrioritizesRoadPaths)
+                || candidatePath == null
+                || candidatePath.Waypoints == null
+                || candidatePath.Waypoints.Count == 0)
             {
-                nearestDistanceSquared = distanceSquared;
+                continue;
+            }
+
+            float straightLineDistance = Vector2.Distance(
+                candidatePath.StartPosition,
+                candidatePath.Destination);
+            float detourRatio = straightLineDistance <= Mathf.Epsilon
+                ? (candidatePath.Length <= Mathf.Epsilon ? 1f : float.PositiveInfinity)
+                : candidatePath.Length / straightLineDistance;
+            if (detourRatio <= GameData.Instance.mapSettings.targetPathDetourRatio)
+            {
                 storage = candidate;
+                selectedPath = candidatePath;
+                return true;
+            }
+
+            if (detourRatio < fallbackRatio)
+            {
+                fallbackRatio = detourRatio;
+                fallbackStorage = candidate;
+                fallbackPath = candidatePath;
             }
         }
 
+        storage = fallbackStorage;
+        selectedPath = fallbackPath;
         return storage != null;
     }
 
     public bool TrySelectStorageForItemWithdrawal(
         VillagerItemType itemType,
-        out CommunityStorage storage)
+        out CommunityStorage storage,
+        out MapManager.PathResult selectedPath)
     {
         storage = null;
+        selectedPath = null;
         if (villager == null || MapManager.Instance == null)
         {
             return false;
         }
 
         MapManager mapManager = MapManager.Instance;
-        float nearestDistanceSquared = float.PositiveInfinity;
+        List<KeyValuePair<float, CommunityStorage>> candidates =
+            new List<KeyValuePair<float, CommunityStorage>>();
         foreach (CommunityStorage candidate in mapManager.CommunityStorages)
         {
             if (candidate == null
@@ -130,27 +229,65 @@ public class VillagerStorageSelector : MonoBehaviour
                 || candidate.GetItemAmount(itemType) <= 0
                 || !mapManager.TryGetCommunityStorageEntrancePosition(
                     candidate,
+                    out Vector3 entrancePosition))
+            {
+                continue;
+            }
+
+            candidates.Add(new KeyValuePair<float, CommunityStorage>(
+                Vector2.Distance(villager.transform.position, entrancePosition),
+                candidate));
+        }
+
+        candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        CommunityStorage fallbackStorage = null;
+        MapManager.PathResult fallbackPath = null;
+        float fallbackRatio = float.PositiveInfinity;
+        int candidateCount = Mathf.Min(
+            GameData.Instance.mapSettings.targetPathSearchCandidateLimit,
+            candidates.Count);
+        for (int index = 0; index < candidateCount; index++)
+        {
+            CommunityStorage candidate = candidates[index].Value;
+            if (!mapManager.TryGetCommunityStorageEntrancePosition(
+                    candidate,
                     out Vector3 entrancePosition)
                 || !mapManager.TryFindPath(
                     villager.transform.position,
                     entrancePosition,
                     0.1f,
-                    out List<Vector3> waypoints)
-                || waypoints == null
-                || waypoints.Count == 0)
+                    out MapManager.PathResult candidatePath,
+                    villager.PrioritizesRoadPaths)
+                || candidatePath == null
+                || candidatePath.Waypoints == null
+                || candidatePath.Waypoints.Count == 0)
             {
                 continue;
             }
 
-            float distanceSquared =
-                ((Vector2)villager.transform.position - (Vector2)entrancePosition).sqrMagnitude;
-            if (distanceSquared < nearestDistanceSquared)
+            float straightLineDistance = Vector2.Distance(
+                candidatePath.StartPosition,
+                candidatePath.Destination);
+            float detourRatio = straightLineDistance <= Mathf.Epsilon
+                ? (candidatePath.Length <= Mathf.Epsilon ? 1f : float.PositiveInfinity)
+                : candidatePath.Length / straightLineDistance;
+            if (detourRatio <= GameData.Instance.mapSettings.targetPathDetourRatio)
             {
-                nearestDistanceSquared = distanceSquared;
                 storage = candidate;
+                selectedPath = candidatePath;
+                return true;
+            }
+
+            if (detourRatio < fallbackRatio)
+            {
+                fallbackRatio = detourRatio;
+                fallbackStorage = candidate;
+                fallbackPath = candidatePath;
             }
         }
 
+        storage = fallbackStorage;
+        selectedPath = fallbackPath;
         return storage != null;
     }
 }

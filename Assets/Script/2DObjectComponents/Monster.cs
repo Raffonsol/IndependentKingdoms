@@ -210,16 +210,18 @@ public class Monster : Combatant
             return;
         }
 
-        isWandering = !isWandering;
         if (isWandering)
         {
-            Move(UnityEngine.Random.Range(0f, 360f));
-            wanderTimer = UnityEngine.Random.Range(MovementDurationRange.x, MovementDurationRange.y);
+            isWandering = false;
+            StopMoving();
+            wanderTimer = UnityEngine.Random.Range(IdleDurationRange.x, IdleDurationRange.y);
         }
         else
         {
-            StopMoving();
-            wanderTimer = UnityEngine.Random.Range(IdleDurationRange.x, IdleDurationRange.y);
+            isWandering = MoveRandomly();
+            wanderTimer = isWandering
+                ? UnityEngine.Random.Range(MovementDurationRange.x, MovementDurationRange.y)
+                : UnityEngine.Random.Range(IdleDurationRange.x, IdleDurationRange.y);
         }
     }
 

@@ -125,6 +125,9 @@
         {"type": "LastPart","value": "beth",
             "worksForMen": false,"worksForWomen": true
         },
+        {"type": "LastPart","value": "lar",
+            "worksForMen": false,"worksForWomen": true
+        },
         {"type": "FullName","value": "andre",
             "worksForMen": true,"worksForWomen": false
         },
@@ -505,6 +508,9 @@
         },
         {"type": "FirstPart","value": "Lin",
             "worksForMen": false,"worksForWomen": true
+        },
+        {"type": "FirstPart","value": "Dali",
+            "worksForMen": true,"worksForWomen": true
         },
         {"type": "FullName","value": "Eliza",
             "worksForMen": false,"worksForWomen": true

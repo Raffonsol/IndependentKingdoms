@@ -3528,7 +3528,12 @@ public class GameData
                 || settings.mapSettings.manaCostPerKeyPoint < 0
                 || !IsFinitePositive(settings.mapSettings.stuckMovementTimeoutSeconds)
                 || !IsFinitePositive(
-                    settings.mapSettings.movingDestinationReplanThresholdCells))
+                    settings.mapSettings.movingDestinationReplanThresholdCells)
+                || !IsFinitePositive(
+                    settings.mapSettings.pathfindingRequestIntervalSeconds)
+                || settings.mapSettings.targetPathSearchCandidateLimit <= 0
+                || !IsFinitePositive(settings.mapSettings.targetPathDetourRatio)
+                || settings.mapSettings.targetPathDetourRatio < 1f)
             {
                 Debug.LogError(
                     "Settings at Resources/" + GameSettingsResourcePath
@@ -3537,7 +3542,8 @@ public class GameData
                     + "settings, a roadMovementSpeedMultiplier of at least 1, a positive roadTileSpacing, "
                     + "a finite non-negative roadMovementBonusRange, a non-negative manaCostPerKeyPoint, "
                     + "a positive stuckMovementTimeoutSeconds, and a positive "
-                    + "movingDestinationReplanThresholdCells.");
+                    + "movingDestinationReplanThresholdCells and pathfindingRequestIntervalSeconds, "
+                    + "a positive targetPathSearchCandidateLimit, and a targetPathDetourRatio of at least 1.");
                 return new GameSettingsCollection();
             }
 
@@ -3632,6 +3638,10 @@ public class GameData
                 || villagerSettings.fatigueIncreasePerSecond <= 0f
                 || villagerSettings.fatigueRecoveryPerSecond <= 0f
                 || !IsFinitePositive(villagerSettings.healthRecoveryPerSecond)
+                || !IsFinitePositive(villagerSettings.lowHealthRestHealthThreshold)
+                || villagerSettings.lowHealthRestHealthThreshold
+                    > settings.combatSettings.maximumHealth
+                || !IsFiniteNonNegative(villagerSettings.lowHealthRestOperationPriority)
                 || villagerSettings.homelessIdleFatigueRecoveryPerSecond < 0f
                 || villagerSettings.homeRestStartFatigueThreshold
                     <= villagerSettings.homeRestFatigueThreshold
@@ -3711,6 +3721,7 @@ public class GameData
                 Debug.LogError(
                     "Villager settings contain an invalid exploration radius, combat help-call range, movement, "
                     + "fatigue, housing-search, "
+                    + "low-health rest threshold/priority, "
                     + "resource-search retry, path-failure stuck duration, "
                     + "required-item wait priority/interruptibility, gender-specific gathering, "
                     + "resource-holding values, or player-carry animation frames.");

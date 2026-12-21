@@ -33,6 +33,7 @@ public class MonsterManager : MonoBehaviour
     private MonsterSpawnSettings spawnSettings;
     private float spawnTimer;
     private float elapsedGameTimeSeconds;
+    private int nextAttackSpawnRequestId;
 
     public IReadOnlyList<Monster> Monsters
     {
@@ -553,7 +554,7 @@ public class MonsterManager : MonoBehaviour
 
     private void SpawnAttack(MonsterAttackDefinition attack, Vector3 targetRoadPosition)
     {
-        bool failedToSpawnMonster = false;
+        List<MonsterDefinition> requestedSpawns = new List<MonsterDefinition>();
         foreach (MonsterAttackMonsterAmountDefinition monsterAmount in attack.monsters)
         {
             int amount = UnityEngine.Random.Range(
@@ -562,26 +563,66 @@ public class MonsterManager : MonoBehaviour
             MonsterDefinition definition = FindDefinition(monsterAmount.monsterId);
             for (int index = 0; index < amount; index++)
             {
-                if (!TrySpawnAttackMonster(definition, targetRoadPosition))
+                if (definition != null)
                 {
-                    failedToSpawnMonster = true;
+                    requestedSpawns.Add(definition);
                 }
             }
         }
 
-        if (failedToSpawnMonster)
+        if (requestedSpawns.Count == 0)
         {
-            string message = "Some monsters in the " + attack.id
-                + " attack could not be spawned because no unoccupied map-edge positions "
-                + "with a clear path to the selected road were available.";
-            Debug.LogWarning(message, this);
-            MessageSystem.SendSystemMessage(message, this);
+            return;
+        }
+
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            ReportAttackSpawnFailure(attack);
+            return;
+        }
+
+        int remainingRequests = requestedSpawns.Count;
+        bool failedToSpawnMonster = false;
+        foreach (MonsterDefinition definition in requestedSpawns)
+        {
+            string requestKey = "monster-attack-spawn-" + nextAttackSpawnRequestId++;
+            if (!mapManager.EnqueuePathfindingRequest(
+                    this,
+                    requestKey,
+                    () =>
+                    {
+                        if (!TrySpawnAttackMonster(
+                                definition,
+                                targetRoadPosition,
+                                mapManager))
+                        {
+                            failedToSpawnMonster = true;
+                        }
+
+                        remainingRequests--;
+                        if (remainingRequests == 0 && failedToSpawnMonster)
+                        {
+                            ReportAttackSpawnFailure(attack);
+                        }
+                    }))
+            {
+                failedToSpawnMonster = true;
+                remainingRequests--;
+            }
+        }
+
+        if (remainingRequests == 0 && failedToSpawnMonster)
+        {
+            ReportAttackSpawnFailure(attack);
         }
     }
 
-    private bool TrySpawnAttackMonster(MonsterDefinition definition, Vector3 targetRoadPosition)
+    private bool TrySpawnAttackMonster(
+        MonsterDefinition definition,
+        Vector3 targetRoadPosition,
+        MapManager mapManager)
     {
-        MapManager mapManager = MapManager.Instance;
         if (definition == null
             || mapManager == null
             || !mapManager.TryGetRandomAttackSpawnPosition(
@@ -610,6 +651,15 @@ public class MonsterManager : MonoBehaviour
         spawnedMonsters.Add(monster);
         attackSpawnedMonsters.Add(monster);
         return true;
+    }
+
+    private void ReportAttackSpawnFailure(MonsterAttackDefinition attack)
+    {
+        string message = "Some monsters in the " + attack.id
+            + " attack could not be spawned because no unoccupied map-edge positions "
+            + "with a clear path to the selected road were available.";
+        Debug.LogWarning(message, this);
+        MessageSystem.SendSystemMessage(message, this);
     }
 
     private void AssignUniqueMonsterName(Monster monster)
