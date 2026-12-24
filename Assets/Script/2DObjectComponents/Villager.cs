@@ -1962,6 +1962,19 @@ public class Villager : Combatant
         return jobController == null || jobController.CanTargetCombatant(target);
     }
 
+    internal void ReportNearbyCombatTarget(
+        Combatant target,
+        MapManager.PathResult path)
+    {
+        if (brain == null)
+        {
+            Debug.LogError("Reporting nearby combat requires an initialized VillagerBrain.", this);
+            return;
+        }
+
+        brain.SetNearbyCombatTarget(target, path);
+    }
+
     internal int GetResourceInventoryAmountForJob(ResourceType resourceType)
     {
         return GetResourceInventoryAmount(resourceType);
@@ -2769,9 +2782,7 @@ public class Villager : Combatant
                 deltaTime,
                 settings.fatigueRecoveryPerSecond,
                 restFatigueThreshold);
-            bool hasRecovered = isRestingForLowHealth
-                ? Health >= settings.lowHealthRestHealthThreshold
-                : Fatigue <= restFatigueThreshold && Health >= MaximumHealth;
+            bool hasRecovered = HasRecoveredFromRest(restFatigueThreshold);
             if (hasRecovered)
             {
                 isRestingAtHome = false;
@@ -2793,9 +2804,7 @@ public class Villager : Combatant
                 deltaTime,
                 settings.homelessIdleFatigueRecoveryPerSecond,
                 0f);
-            bool hasRecovered = isRestingForLowHealth
-                ? Health >= settings.lowHealthRestHealthThreshold
-                : Fatigue <= GetHomeRestFatigueThreshold();
+            bool hasRecovered = HasRecoveredFromRest(GetHomeRestFatigueThreshold());
             if (isRestingFromWork && hasRecovered)
             {
                 isRestingFromWork = false;
@@ -2819,6 +2828,18 @@ public class Villager : Combatant
         Fatigue = Mathf.Max(
             minimumFatigue,
             Fatigue - fatigueRecoveryPerSecond * deltaTime);
+    }
+
+    private bool HasRecoveredFromRest(float fatigueThreshold)
+    {
+        if (HasPersonality(VillagerPersonalityType.Perfectionist))
+        {
+            return Fatigue <= 0f && Health >= MaximumHealth;
+        }
+
+        return isRestingForLowHealth
+            ? Health >= settings.lowHealthRestHealthThreshold
+            : Fatigue <= fatigueThreshold && Health >= MaximumHealth;
     }
 
     private void ClearNoWorkBehavior()
@@ -2875,6 +2896,11 @@ public class Villager : Combatant
 
     private float GetHomeRestFatigueThreshold()
     {
+        if (HasPersonality(VillagerPersonalityType.Perfectionist))
+        {
+            return 0f;
+        }
+
         return HasPersonality(VillagerPersonalityType.Lazy)
             ? settings.lazyHomeRestFatigueThreshold
             : settings.homeRestFatigueThreshold;

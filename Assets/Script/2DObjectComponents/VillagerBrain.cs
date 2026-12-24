@@ -7,6 +7,7 @@ public class VillagerBrain : MonoBehaviour
         Housing,
         Food,
         Productive,
+        Combat,
         CommunityStorage,
         ConstructionAssistance,
         HealthRest,
@@ -27,10 +28,22 @@ public class VillagerBrain : MonoBehaviour
     private int selectedLootRevision = -1;
     private int selectedLootPathfindingRevision = -1;
     private bool isLootSearchPending;
+    private Combatant nearbyCombatTarget;
+    private MapManager.PathResult nearbyCombatPath;
 
     public bool HasPreferredLootTarget
     {
         get { return selectedLootTarget != null && selectedLootPreferred; }
+    }
+
+    private bool HasNearbyCombatTarget
+    {
+        get
+        {
+            return nearbyCombatTarget != null
+                && nearbyCombatTarget.IsAlive
+                && nearbyCombatTarget.isActiveAndEnabled;
+        }
     }
 
     public void Initialize(Villager owner, VillagerSettings villagerSettings)
@@ -77,6 +90,9 @@ public class VillagerBrain : MonoBehaviour
         bool communityStorageAvailable = villager.CanChooseCommunityStorageOperation;
         bool requiredItemAvailable = villager.IsWaitingForRequiredItem
             && villager.HasRequiredItemAvailable;
+        bool isCriticalFatigueRest = villager.IsRestingFromWork
+            || (villager.HasHome
+                && villager.Fatigue >= settings.homeRestStartFatigueThreshold);
 
         float housingPriority = housingAvailable
             ? settings.housingOperationPriority
@@ -88,6 +104,15 @@ public class VillagerBrain : MonoBehaviour
             ? settings.foodOperationPriority
                 + villager.Hunger * settings.hungerFoodPriorityMultiplier
                 + (emergencyFoodAvailable ? settings.emergencyFoodPriorityBonus : 0f)
+            : float.NegativeInfinity;
+        float combatPriority = HasNearbyCombatTarget && !isCriticalFatigueRest
+            ? settings.nearbyCombatOperationPriority
+                + (villager.HasPersonality(VillagerPersonalityType.Angry)
+                    ? settings.angryCombatOperationPriorityBonus
+                    : 0f)
+                - (villager.HasPersonality(VillagerPersonalityType.Coward)
+                    ? settings.cowardCombatOperationPriorityPenalty
+                    : 0f)
             : float.NegativeInfinity;
         float productivePriority = villager.HousingState == VillagerHousingState.Housed
             && villager.JobAssignment != JobType.Explorer
@@ -184,9 +209,6 @@ public class VillagerBrain : MonoBehaviour
         }
 
         float lootPriority = float.NegativeInfinity;
-        bool isCriticalFatigueRest = villager.IsRestingFromWork
-            || (villager.HasHome
-                && villager.Fatigue >= settings.homeRestStartFatigueThreshold);
         if (!isCriticalFatigueRest
             && mapManager != null
             && TryEnsureLootTarget(mapManager))
@@ -202,12 +224,20 @@ public class VillagerBrain : MonoBehaviour
         float secondPriority = foodPriority;
         Operation thirdOperation = Operation.Productive;
         float thirdPriority = productivePriority;
-        Operation fourthOperation = Operation.CommunityStorage;
-        float fourthPriority = communityStoragePriority;
-        Operation fifthOperation = Operation.ConstructionAssistance;
-        float fifthPriority = constructionAssistancePriority;
-        Operation sixthOperation = Operation.Loot;
-        float sixthPriority = lootPriority;
+        Operation fourthOperation = Operation.Combat;
+        float fourthPriority = combatPriority;
+        Operation fifthOperation = Operation.CommunityStorage;
+        float fifthPriority = communityStoragePriority;
+        Operation sixthOperation = Operation.ConstructionAssistance;
+        float sixthPriority = constructionAssistancePriority;
+        Operation seventhOperation = Operation.Loot;
+        float seventhPriority = lootPriority;
+        OrderByPriority(ref firstOperation, ref firstPriority, ref secondOperation, ref secondPriority);
+        OrderByPriority(ref secondOperation, ref secondPriority, ref thirdOperation, ref thirdPriority);
+        OrderByPriority(ref thirdOperation, ref thirdPriority, ref fourthOperation, ref fourthPriority);
+        OrderByPriority(ref fourthOperation, ref fourthPriority, ref fifthOperation, ref fifthPriority);
+        OrderByPriority(ref fifthOperation, ref fifthPriority, ref sixthOperation, ref sixthPriority);
+        OrderByPriority(ref sixthOperation, ref sixthPriority, ref seventhOperation, ref seventhPriority);
         OrderByPriority(ref firstOperation, ref firstPriority, ref secondOperation, ref secondPriority);
         OrderByPriority(ref secondOperation, ref secondPriority, ref thirdOperation, ref thirdPriority);
         OrderByPriority(ref thirdOperation, ref thirdPriority, ref fourthOperation, ref fourthPriority);
@@ -258,6 +288,12 @@ public class VillagerBrain : MonoBehaviour
             || TryRunPrioritizedOperation(
                 sixthOperation,
                 sixthPriority,
+                housingAvailable,
+                foodAvailable,
+                out selectedOperation)
+            || TryRunPrioritizedOperation(
+                seventhOperation,
+                seventhPriority,
                 housingAvailable,
                 foodAvailable,
                 out selectedOperation))
@@ -327,6 +363,18 @@ public class VillagerBrain : MonoBehaviour
         noWorkDecisionIsStayHome = false;
     }
 
+    internal void SetNearbyCombatTarget(
+        Combatant target,
+        MapManager.PathResult path)
+    {
+        nearbyCombatTarget = target != null
+            && target.IsAlive
+            && target.isActiveAndEnabled
+            ? target
+            : null;
+        nearbyCombatPath = nearbyCombatTarget != null ? path : null;
+    }
+
     public void ResetAfterPathFailure()
     {
         hasActiveOperation = false;
@@ -366,6 +414,8 @@ public class VillagerBrain : MonoBehaviour
                     villager.Hunger > settings.emergencyFoodHungerThreshold);
             case Operation.Productive:
                 return villager.TryRunProductiveOperation();
+            case Operation.Combat:
+                return TryRunNearbyCombatOperation();
             case Operation.HealthRest:
                 return villager.TryRunLowHealthRestOperation();
             case Operation.CommunityStorage:
@@ -380,6 +430,24 @@ public class VillagerBrain : MonoBehaviour
                 Debug.LogError("VillagerBrain received an unsupported operation.", this);
                 return false;
         }
+    }
+
+    private bool TryRunNearbyCombatOperation()
+    {
+        if (!HasNearbyCombatTarget)
+        {
+            SetNearbyCombatTarget(null, null);
+            return false;
+        }
+
+        if (!villager.TryEngageCombatTarget(nearbyCombatTarget, nearbyCombatPath))
+        {
+            SetNearbyCombatTarget(null, null);
+            return false;
+        }
+
+        SetNearbyCombatTarget(null, null);
+        return true;
     }
 
     private bool TryEnsureLootTarget(MapManager mapManager)

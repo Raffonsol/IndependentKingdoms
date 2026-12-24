@@ -3684,6 +3684,14 @@ public class GameData
                 || villagerSettings.hungerFoodPriorityMultiplier < 0f
                 || villagerSettings.emergencyFoodPriorityBonus < 0f
                 || villagerSettings.productiveOperationPriority < 0f
+                || !IsFinitePositive(villagerSettings.nearbyCombatOperationPriority)
+                || !IsFiniteNonNegative(villagerSettings.angryCombatOperationPriorityBonus)
+                || !IsFiniteNonNegative(villagerSettings.cowardCombatOperationPriorityPenalty)
+                || villagerSettings.nearbyCombatOperationPriority
+                    + villagerSettings.angryCombatOperationPriorityBonus
+                    >= villagerSettings.foodOperationPriority
+                        + villagerSettings.boredFoodSeekingHungerThreshold
+                            * villagerSettings.hungerFoodPriorityMultiplier
                 || villagerSettings.helpfulConstructionOperationPriority <= 0f
                 || !IsFiniteNonNegative(villagerSettings.lootPickupOperationPriority)
                 || !IsFinitePositive(villagerSettings.preferredLootPickupOperationPriority)
@@ -3724,7 +3732,7 @@ public class GameData
                 Debug.LogError(
                     "Villager settings contain an invalid exploration radius, combat help-call range, movement, "
                     + "fatigue, housing-search, "
-                    + "low-health rest threshold/priority, "
+                    + "low-health rest and nearby-combat priority, "
                     + "resource-search retry, path-failure stuck duration, "
                     + "required-item wait priority/interruptibility, gender-specific gathering, "
                     + "resource-holding values, or player-carry animation frames.");

@@ -536,7 +536,13 @@
         {"type": "FirstPart","value": "Dori",
             "worksForMen": true,"worksForWomen": true
         },
+         {"type": "FirstPart","value": "Uth",
+            "worksForMen": true,"worksForWomen": false
+        },
         {"type": "LastPart","value": "tavo",
+            "worksForMen": true,"worksForWomen": false
+        },
+        {"type": "LastPart","value": "tir",
             "worksForMen": true,"worksForWomen": false
         },
         {"type": "FirstPart","value": "Lind",
@@ -802,6 +808,7 @@
         { "searchText": "thf", "replacementText": "th" },
         { "searchText": "thb", "replacementText": "bs" },
         { "searchText": "thk", "replacementText": "hek" },
+        { "searchText": "ttr", "replacementText": "er" },
         { "searchText": "ngn", "replacementText": "ngwon" },
         { "searchText": "ngd", "replacementText": "nd" },
         { "searchText": "ndc", "replacementText": "ndic" },
@@ -876,6 +883,7 @@
         { "searchText": "Mf", "replacementText": "Myth" },
         { "searchText": "Mn", "replacementText": "Mien" },
         { "searchText": "Mm", "replacementText": "Mowz" },
+        { "searchText": "Mt", "replacementText": "Mint" },
         { "searchText": "Jd", "replacementText": "Jod" },
         { "searchText": "Jm", "replacementText": "Jam" },
         { "searchText": "Jl", "replacementText": "J" },

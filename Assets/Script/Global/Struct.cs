@@ -684,6 +684,9 @@ public class VillagerSettings
     public float emergencyFoodPriorityBonus = 1000f;
     public float productiveOperationPriority = 80f;
     public float productiveOperationPriorityWhileMissingRequiredItem;
+    public float nearbyCombatOperationPriority = 60f;
+    public float angryCombatOperationPriorityBonus = 15f;
+    public float cowardCombatOperationPriorityPenalty = 45f;
     public float helpfulConstructionOperationPriority = 150f;
     public float lootPickupOperationPriority = 20f;
     public float preferredLootPickupOperationPriority = 500f;

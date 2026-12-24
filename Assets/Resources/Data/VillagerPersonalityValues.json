@@ -4,13 +4,13 @@
       "type": "Angry",
       "chance": 30,
       "incompatibleWith": ["Coward", "Lazy"],
-      "description": "Stops whatever they are doing when there is a chance to go for a fight"
+      "description": "More likely to interrupt work and join fights when enemies are nearby"
     },
     {
       "type": "Coward",
       "chance": 30,
       "incompatibleWith": ["Angry", "Adventurer"],
-      "description": "Does not join fights or attack detected enemies, but fights back when attacked"
+      "description": "Less likely to join fights or attack detected enemies, but fights back when attacked"
     },
     {
       "type": "Adventurer",

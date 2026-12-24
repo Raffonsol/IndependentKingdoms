@@ -171,7 +171,7 @@ public abstract class Combatant : Mover
         if (currentTarget != null
             && (!currentTarget.IsAlive
                 || !currentTarget.isActiveAndEnabled
-                || !CanTargetCombatant(currentTarget)))
+                || currentTarget.factionId == factionId))
         {
             currentTarget = null;
             currentTargetPath = null;
@@ -218,11 +218,20 @@ public abstract class Combatant : Mover
 
                             if (currentTarget == null)
                             {
-                                EngageTarget(
-                                    FindEnemyInDetectionRange(
-                                        out MapManager.PathResult path),
-                                    false,
-                                    path);
+                                Combatant detectedTarget = FindEnemyInDetectionRange(
+                                    out MapManager.PathResult path);
+                                Villager candidateVillager = this as Villager;
+                                if (candidateVillager != null
+                                    && !IsAssignedCombatJob())
+                                {
+                                    candidateVillager.ReportNearbyCombatTarget(
+                                        detectedTarget,
+                                        path);
+                                }
+                                else
+                                {
+                                    EngageTarget(detectedTarget, false, path);
+                                }
                             }
 
                             detectionTimer = Mathf.Max(
@@ -386,9 +395,9 @@ public abstract class Combatant : Mover
             Debug.LogError("Displaying combat damage requires an active UIManager.", this);
         }
 
-        if (health > 0f && IsValidEnemy(attacker))
+        if (health > 0f && IsValidEnemy(attacker, true))
         {
-            EngageTarget(attacker, true);
+            EngageTarget(attacker, true, null, true);
             if (attacker.combatSettings != null && attacker.combatSettings.knockbackCells > 0)
             {
                 BeginKnockback(attacker, attacker.combatSettings.knockbackCells);
@@ -482,10 +491,6 @@ public abstract class Combatant : Mover
     private Combatant FindEnemyInDetectionRange(out MapManager.PathResult selectedPath)
     {
         selectedPath = null;
-        if (IsCowardVillager)
-        {
-            return null;
-        }
 
         float gridCellSize = GameData.Instance.mapSettings.gridCellSize;
         if (gridCellSize <= 0f)
@@ -496,6 +501,7 @@ public abstract class Combatant : Mover
         Vector2Int ownCell = WorldPositionToGridCell(transform.position, gridCellSize);
         Vector2Int forward = FacingDirection;
         Combatant detected = null;
+        bool respectTargetFilters = !(this is Villager) || IsAssignedCombatJob();
         List<KeyValuePair<float, Combatant>> candidates =
             new List<KeyValuePair<float, Combatant>>();
         MapManager mapManager = MapManager.Instance;
@@ -515,7 +521,7 @@ public abstract class Combatant : Mover
 
             if (candidate == this
                 || candidate.factionId == factionId
-                || !CanTargetCombatant(candidate))
+                || (respectTargetFilters && !CanTargetCombatant(candidate)))
             {
                 continue;
             }
@@ -589,9 +595,10 @@ public abstract class Combatant : Mover
     private void EngageTarget(
         Combatant target,
         bool prioritize,
-        MapManager.PathResult targetPath = null)
+        MapManager.PathResult targetPath = null,
+        bool ignoreJobTargetFilter = false)
     {
-        if (!IsValidEnemy(target)
+        if (!IsValidEnemy(target, ignoreJobTargetFilter)
             || (currentTarget != null && currentTarget != target && !prioritize))
         {
             return;
@@ -621,14 +628,14 @@ public abstract class Combatant : Mover
         }
     }
 
-    private bool IsValidEnemy(Combatant target)
+    private bool IsValidEnemy(Combatant target, bool ignoreJobTargetFilter = false)
     {
         return target != null
             && target != this
             && target.IsAlive
             && target.isActiveAndEnabled
             && target.factionId != factionId
-            && CanTargetCombatant(target);
+            && (ignoreJobTargetFilter || CanTargetCombatant(target));
     }
 
     protected virtual bool CanTargetCombatant(Combatant target)
@@ -636,15 +643,16 @@ public abstract class Combatant : Mover
         return true;
     }
 
-    internal bool TryEngageCombatTarget(Combatant target)
+    internal bool TryEngageCombatTarget(
+        Combatant target,
+        MapManager.PathResult targetPath)
     {
-        if ((IsCowardVillager && !IsAssignedCombatJob())
-            || !IsValidEnemy(target))
+        if (!IsValidEnemy(target, true))
         {
             return false;
         }
 
-        EngageTarget(target, true);
+        EngageTarget(target, true, targetPath, true);
         return currentTarget == target;
     }
 
@@ -796,20 +804,7 @@ public abstract class Combatant : Mover
             }
 
             Villager nearbyVillager = (Villager)nearby;
-            if (!nearbyVillager.HasPersonality(VillagerPersonalityType.Coward))
-            {
-                nearby.EngageTarget(enemy, false);
-            }
-        }
-    }
-
-    private bool IsCowardVillager
-    {
-        get
-        {
-            Villager villager = this as Villager;
-            return villager != null
-                && villager.HasPersonality(VillagerPersonalityType.Coward);
+            nearbyVillager.ReportNearbyCombatTarget(enemy, null);
         }
     }
 
