@@ -80,6 +80,11 @@ public abstract class Combatant : Mover
 
     public bool IsAlive { get; private set; }
     public bool IsCombatEngaged { get; private set; }
+    internal Combatant CurrentCombatTarget
+    {
+        get { return currentTarget; }
+    }
+
     protected bool IsKnockedBack { get; private set; }
     protected override bool CanUseRoadMovementSpeedBonus
     {
@@ -622,8 +627,11 @@ public abstract class Combatant : Mover
             "[Combat] " + name + " engaged target '" + target.name
             + "' (faction " + target.factionId + ").",
             this);
-        if (enteringCombat && this is Villager)
+        if (enteringCombat && this is Villager villager)
         {
+            MessageSystem.SendVillagerMessage(
+                villager,
+                "I'm fighting " + target.name + ".");
             CallForHelp(target);
         }
     }

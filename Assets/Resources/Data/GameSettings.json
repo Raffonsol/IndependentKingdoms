@@ -152,7 +152,7 @@
         },
         "combatHelpCallRangeCells": 8,
         "communityStorageOperationPriority": 20,
-        "communityStoragePriorityPerItem": 3,
+        "communityStoragePriorityPerItem": 2,
         "hunterLowHealthStoragePriorityMultiplier": 5,
         "communityStorageSearchRetrySeconds": 5,
         "idleBehaviorDuration": 30,
@@ -190,6 +190,8 @@
         "cowardCombatOperationPriorityPenalty": 45,
         "helpfulConstructionOperationPriority": 150,
         "lootPickupOperationPriority": 20,
+        "lootPickupProximityPriorityBonus": 40,
+        "lootPickupProximityPriorityRangeCells": 8,
         "preferredLootPickupOperationPriority": 1000,
         "requiredItemWaitInterruptibility": {
             "idleRestWander": true,

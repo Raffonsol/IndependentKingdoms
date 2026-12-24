@@ -428,6 +428,12 @@
         {"type": "LastPart","value": "den",
             "worksForMen": false,"worksForWomen": true
         },
+        {"type": "LastPart","value": "ver",
+            "worksForMen": true,"worksForWomen": true
+        },
+        {"type": "FirstPart","value": "Den",
+            "worksForMen": true,"worksForWomen": false
+        },
         {"type": "FirstPart","value": "Femre",
             "worksForMen": false,"worksForWomen": true
         },
@@ -563,6 +569,12 @@
         {"type": "FirstPart","value": "Koro",
             "worksForMen": false,"worksForWomen": true
         },
+        {"type": "FirstPart","value": "Lio",
+            "worksForMen": true,"worksForWomen": true
+        },
+        {"type": "FirstPart","value": "Leo",
+            "worksForMen": true,"worksForWomen": false
+        },
         {"type": "FirstPart","value": "Neth",
             "worksForMen": true,"worksForWomen": false
         },
@@ -670,6 +682,9 @@
         },
         {"type": "LastPart","value": "ia",
             "worksForMen": true,"worksForWomen": false
+        },
+         {"type": "LastPart","value": "bari",
+            "worksForMen": true,"worksForWomen": true
         },
         {"type": "LastPart","value": "cia",
             "worksForMen": false,"worksForWomen": true
@@ -870,11 +885,13 @@
         { "searchText": "anenne", "replacementText": "ann" },
         { "searchText": "ananna", "replacementText": "enna" },
         { "searchText": "nanna", "replacementText": "nn" },
-        { "searchText": "Oo", "replacementText": "Horo" },
+        { "searchText": "Oo", "replacementText": "Hodo" },
+        { "searchText": "Sb", "replacementText": "Shib" },
         { "searchText": "Sd", "replacementText": "Said" },
         { "searchText": "Ss", "replacementText": "So" },
         { "searchText": "Sr", "replacementText": "Sar" },
         { "searchText": "Sn", "replacementText": "S" },
+        { "searchText": "Mb", "replacementText": "Mayb" },
         { "searchText": "Md", "replacementText": "Mwin" },
         { "searchText": "Ms", "replacementText": "Mas" },
         { "searchText": "Mg", "replacementText": "Mag" },

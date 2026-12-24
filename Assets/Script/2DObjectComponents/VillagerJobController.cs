@@ -881,6 +881,12 @@ public class VillagerJobController : MonoBehaviour
     private bool WaitAtHomeForCombatTarget()
     {
         isWaitingForCombatTarget = true;
+        if (villager.TryRunLootBeforeCommunityStorageOperation())
+        {
+            isWaitingForCombatTarget = false;
+            return true;
+        }
+
         if (villager.TryRunCommunityStorageOperation())
         {
             isWaitingForCombatTarget = false;

@@ -1758,6 +1758,11 @@ public class Villager : Combatant
         return loot.TryCollect(this);
     }
 
+    internal bool TryRunLootBeforeCommunityStorageOperation()
+    {
+        return brain != null && brain.TryRunLootBeforeCommunityStorageOperation();
+    }
+
     internal bool TryAddDroppedResource(ResourceType resourceType)
     {
         return AddResourceInventory(resourceType, 1);

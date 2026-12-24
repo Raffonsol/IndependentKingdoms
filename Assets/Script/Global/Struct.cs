@@ -689,6 +689,8 @@ public class VillagerSettings
     public float cowardCombatOperationPriorityPenalty = 45f;
     public float helpfulConstructionOperationPriority = 150f;
     public float lootPickupOperationPriority = 20f;
+    public float lootPickupProximityPriorityBonus = 40f;
+    public float lootPickupProximityPriorityRangeCells = 8f;
     public float preferredLootPickupOperationPriority = 500f;
     public float foodResourceSearchRetrySeconds = 1f;
     public float resourceSearchRetrySeconds = 1f;

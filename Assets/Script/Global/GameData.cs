@@ -3694,6 +3694,8 @@ public class GameData
                             * villagerSettings.hungerFoodPriorityMultiplier
                 || villagerSettings.helpfulConstructionOperationPriority <= 0f
                 || !IsFiniteNonNegative(villagerSettings.lootPickupOperationPriority)
+                || !IsFiniteNonNegative(villagerSettings.lootPickupProximityPriorityBonus)
+                || !IsFinitePositive(villagerSettings.lootPickupProximityPriorityRangeCells)
                 || !IsFinitePositive(villagerSettings.preferredLootPickupOperationPriority)
                 || villagerSettings.preferredLootPickupOperationPriority
                     <= villagerSettings.lootPickupOperationPriority

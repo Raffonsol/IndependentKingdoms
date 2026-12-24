@@ -40,6 +40,7 @@ public class UIManager : MonoBehaviour
     [SerializeField] private LineRenderer roadPreviewPrefab;
     [SerializeField] private Sprite villagerOffscreenIndicatorSprite;
     [SerializeField] private Sprite incomingMonsterIcon;
+    [SerializeField] private Sprite ongoingBattleIcon;
     [SerializeField] private VillagerHoverTooltip villagerHoverTooltipPrefab;
     [SerializeField] private ResourceHoverTooltip resourceHoverTooltipPrefab;
     [SerializeField] private ResourceHoverTooltip communityStorageHoverTooltipPrefab;
@@ -62,16 +63,21 @@ public class UIManager : MonoBehaviour
         new Dictionary<string, SkillActionHandler>(System.StringComparer.OrdinalIgnoreCase);
     private readonly List<Image> villagerOffscreenIndicators = new List<Image>();
     private readonly List<Image> incomingMonsterOffscreenIndicators = new List<Image>();
+    private readonly List<Image> ongoingBattleOffscreenIndicators = new List<Image>();
     private readonly List<Vector2> visibleIndicatorScreenPositions = new List<Vector2>();
+    private readonly HashSet<Monster> ongoingBattleMonsters = new HashSet<Monster>();
     private readonly List<DamagePopupState> damagePopups = new List<DamagePopupState>();
     private const int InitialResourceDisplayCount = 3;
     private const float TopBarActionButtonWidth = 120f;
     private const float TopBarActionValueWidth = 80f;
     private bool loggedMissingVillagerIndicator;
     private bool loggedMissingIncomingMonsterIndicator;
+    private bool loggedMissingOngoingBattleIndicator;
     private bool loggedMissingVillagerCamera;
     private bool loggedMissingIncomingMonsterCamera;
+    private bool loggedMissingOngoingBattleCamera;
     private bool loggedMissingVillagerPlayer;
+    private bool loggedMissingOngoingBattlePlayer;
     private bool loggedInvalidVillagerDetailsPanel;
     private bool loggedInvalidUICanvas;
     private bool loggedMissingDamagePopupCamera;
@@ -645,6 +651,7 @@ public class UIManager : MonoBehaviour
         visibleIndicatorScreenPositions.Clear();
         UpdateVillagerOffscreenIndicators();
         UpdateIncomingMonsterIndicators();
+        UpdateOngoingBattleIndicators();
     }
 
     private void UpdateCalendarDisplay()
@@ -834,6 +841,120 @@ public class UIManager : MonoBehaviour
         }
 
         HideUnusedIncomingMonsterIndicators(visibleIndicatorCount);
+    }
+
+    private void UpdateOngoingBattleIndicators()
+    {
+        ongoingBattleMonsters.Clear();
+        MonsterManager monsterManager = MonsterManager.Instance;
+        Player player = Player.Instance;
+        if (monsterManager == null)
+        {
+            HideUnusedOngoingBattleIndicators(0);
+            return;
+        }
+
+        if (player == null || player.Villagers == null)
+        {
+            if (!loggedMissingOngoingBattlePlayer)
+            {
+                Debug.LogError(
+                    "Ongoing battle indicators require an active Player with a villager registry.",
+                    this);
+                loggedMissingOngoingBattlePlayer = true;
+            }
+
+            HideUnusedOngoingBattleIndicators(0);
+            return;
+        }
+
+        if (villagerTrackingCamera == null)
+        {
+            villagerTrackingCamera = UnityEngine.Camera.main;
+        }
+
+        if (villagerTrackingCamera == null)
+        {
+            if (!loggedMissingOngoingBattleCamera)
+            {
+                Debug.LogError(
+                    "Ongoing battle indicators require a camera tagged MainCamera.",
+                    this);
+                loggedMissingOngoingBattleCamera = true;
+            }
+
+            HideUnusedOngoingBattleIndicators(0);
+            return;
+        }
+
+        foreach (VillagerRecord record in player.Villagers)
+        {
+            Villager villager = record != null ? record.Villager : null;
+            if (villager == null
+                || !villager.isActiveAndEnabled
+                || !villager.IsCombatEngaged
+                || !(villager.CurrentCombatTarget is Monster targetMonster)
+                || targetMonster == null
+                || !targetMonster.IsAlive
+                || !targetMonster.isActiveAndEnabled)
+            {
+                continue;
+            }
+
+            ongoingBattleMonsters.Add(targetMonster);
+        }
+
+        foreach (Monster monster in monsterManager.Monsters)
+        {
+            if (monster != null
+                && monster.isActiveAndEnabled
+                && monster.IsAlive
+                && monster.IsCombatEngaged
+                && monster.CurrentCombatTarget is Villager targetVillager
+                && targetVillager != null
+                && targetVillager.isActiveAndEnabled
+                && targetVillager.IsAlive)
+            {
+                ongoingBattleMonsters.Add(monster);
+            }
+        }
+
+        Rect cameraBounds = villagerTrackingCamera.pixelRect;
+        int visibleIndicatorCount = 0;
+        foreach (Monster monster in monsterManager.Monsters)
+        {
+            if (monster == null
+                || !monster.isActiveAndEnabled
+                || !monster.IsAlive
+                || !ongoingBattleMonsters.Contains(monster)
+                || !TryGetOffscreenIndicatorPosition(
+                    monster.transform.position,
+                    cameraBounds,
+                    out Vector2 indicatorScreenPosition))
+            {
+                continue;
+            }
+
+            if (!TryCreateOngoingBattleIndicator(visibleIndicatorCount))
+            {
+                HideUnusedOngoingBattleIndicators(visibleIndicatorCount);
+                return;
+            }
+
+            Image indicator = ongoingBattleOffscreenIndicators[visibleIndicatorCount];
+            if (TryPositionOffscreenIndicator(indicator, indicatorScreenPosition))
+            {
+                SetIndicatorVisible(indicator, true);
+                visibleIndicatorScreenPositions.Add(indicatorScreenPosition);
+                visibleIndicatorCount++;
+            }
+            else
+            {
+                SetIndicatorVisible(indicator, false);
+            }
+        }
+
+        HideUnusedOngoingBattleIndicators(visibleIndicatorCount);
     }
 
     private bool TryGetSelectedVillagerForIndicator(out Villager villager)
@@ -1220,6 +1341,16 @@ public class UIManager : MonoBehaviour
             ref loggedMissingIncomingMonsterIndicator);
     }
 
+    private bool TryCreateOngoingBattleIndicator(int index)
+    {
+        return TryCreateOffscreenIndicator(
+            ongoingBattleOffscreenIndicators,
+            ongoingBattleIcon,
+            "OngoingBattle",
+            index,
+            ref loggedMissingOngoingBattleIndicator);
+    }
+
     private bool TryCreateOffscreenIndicator(
         List<Image> indicators,
         Sprite sprite,
@@ -1354,6 +1485,16 @@ public class UIManager : MonoBehaviour
             index++)
         {
             SetIndicatorVisible(incomingMonsterOffscreenIndicators[index], false);
+        }
+    }
+
+    private void HideUnusedOngoingBattleIndicators(int firstHiddenIndex)
+    {
+        for (int index = firstHiddenIndex;
+            index < ongoingBattleOffscreenIndicators.Count;
+            index++)
+        {
+            SetIndicatorVisible(ongoingBattleOffscreenIndicators[index], false);
         }
     }
 

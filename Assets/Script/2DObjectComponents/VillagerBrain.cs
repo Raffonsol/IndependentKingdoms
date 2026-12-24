@@ -159,24 +159,8 @@ public class VillagerBrain : MonoBehaviour
             }
         }
 
-        float communityStoragePriority = float.NegativeInfinity;
-        if (communityStorageAvailable)
-        {
-            // Cargo increases storage urgency; low Hunter health raises it further.
-            communityStoragePriority = settings.communityStorageOperationPriority
-                + villager.CommunityStorageSurplusAmount
-                    * settings.communityStoragePriorityPerItem;
-            if (villager.JobAssignment == JobType.Hunter)
-            {
-                float healthFraction = villager.MaximumHealth > 0f
-                    ? Mathf.Clamp01(villager.Health / villager.MaximumHealth)
-                    : 1f;
-                communityStoragePriority *= Mathf.Lerp(
-                    1f,
-                    settings.hunterLowHealthStoragePriorityMultiplier,
-                    1f - healthFraction);
-            }
-        }
+        float communityStoragePriority =
+            GetCommunityStoragePriority(communityStorageAvailable);
         float constructionAssistancePriority = float.NegativeInfinity;
         bool continuingConstructionAssistance = villager.IsHelpingConstruction;
         bool anotherOperationIsActive = hasActiveOperation
@@ -208,15 +192,7 @@ public class VillagerBrain : MonoBehaviour
                 productivePriority - 1f);
         }
 
-        float lootPriority = float.NegativeInfinity;
-        if (!isCriticalFatigueRest
-            && mapManager != null
-            && TryEnsureLootTarget(mapManager))
-        {
-            lootPriority = selectedLootPreferred
-                ? settings.preferredLootPickupOperationPriority
-                : settings.lootPickupOperationPriority;
-        }
+        float lootPriority = GetLootPriority(mapManager, isCriticalFatigueRest);
 
         Operation firstOperation = Operation.Housing;
         float firstPriority = housingPriority;
@@ -373,6 +349,71 @@ public class VillagerBrain : MonoBehaviour
             ? target
             : null;
         nearbyCombatPath = nearbyCombatTarget != null ? path : null;
+    }
+
+    internal bool TryRunLootBeforeCommunityStorageOperation()
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            return false;
+        }
+
+        bool isCriticalFatigueRest = villager.IsRestingFromWork
+            || (villager.HasHome
+                && villager.Fatigue >= settings.homeRestStartFatigueThreshold);
+        float storagePriority = GetCommunityStoragePriority(
+            villager.CanChooseCommunityStorageOperation);
+        float lootPriority = GetLootPriority(mapManager, isCriticalFatigueRest);
+        return lootPriority > storagePriority
+            && villager.TryRunLootPickupOperation(selectedLootTarget, selectedLootPath);
+    }
+
+    private float GetCommunityStoragePriority(bool isAvailable)
+    {
+        if (!isAvailable)
+        {
+            return float.NegativeInfinity;
+        }
+
+        float priority = settings.communityStorageOperationPriority
+            + villager.CommunityStorageSurplusAmount
+                * settings.communityStoragePriorityPerItem;
+        if (villager.JobAssignment == JobType.Hunter)
+        {
+            float healthFraction = villager.MaximumHealth > 0f
+                ? Mathf.Clamp01(villager.Health / villager.MaximumHealth)
+                : 1f;
+            priority *= Mathf.Lerp(
+                1f,
+                settings.hunterLowHealthStoragePriorityMultiplier,
+                1f - healthFraction);
+        }
+
+        return priority;
+    }
+
+    private float GetLootPriority(
+        MapManager mapManager,
+        bool isCriticalFatigueRest)
+    {
+        if (isCriticalFatigueRest
+            || mapManager == null
+            || !TryEnsureLootTarget(mapManager))
+        {
+            return float.NegativeInfinity;
+        }
+
+        if (selectedLootPreferred)
+        {
+            return settings.preferredLootPickupOperationPriority;
+        }
+
+        float proximity = 1f - Mathf.Clamp01(
+            selectedLootPath.Length
+                / (mapManager.GridCellSize * settings.lootPickupProximityPriorityRangeCells));
+        return settings.lootPickupOperationPriority
+            + settings.lootPickupProximityPriorityBonus * proximity;
     }
 
     public void ResetAfterPathFailure()
