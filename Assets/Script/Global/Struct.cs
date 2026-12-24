@@ -465,6 +465,7 @@ public class MapSettings
     public float stuckMovementTimeoutSeconds = 2f;
     public float movingDestinationReplanThresholdCells = 0.5f;
     public float pathfindingRequestIntervalSeconds = 2f;
+    public float combatPathfindingRequestCooldownSeconds = 1f;
     public int targetPathSearchCandidateLimit = 4;
     public float targetPathDetourRatio = 1.6f;
 }

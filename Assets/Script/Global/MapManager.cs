@@ -6,6 +6,12 @@ using UnityEngine.EventSystems;
 
 public class MapManager : MonoBehaviour
 {
+    public enum PathfindingQueueType
+    {
+        Villager,
+        Monster
+    }
+
     public sealed class PathResult
     {
         public Vector3 StartPosition { get; private set; }
@@ -69,6 +75,14 @@ public class MapManager : MonoBehaviour
         public MonoBehaviour requester;
         public string key;
         public Action action;
+    }
+
+    private sealed class PathfindingRequestQueue
+    {
+        public readonly List<PathfindingRequest> requests =
+            new List<PathfindingRequest>();
+        public float nextExecutionTime;
+        public bool isExecuting;
     }
 
     private sealed class GeneratedRiver
@@ -680,8 +694,10 @@ public class MapManager : MonoBehaviour
     private readonly List<DroppedLoot> droppedLoot = new List<DroppedLoot>();
     private readonly List<HouseConstructionSite> activeConstructionSites =
         new List<HouseConstructionSite>();
-    private readonly List<PathfindingRequest> pathfindingRequests =
-        new List<PathfindingRequest>();
+    private readonly PathfindingRequestQueue villagerPathfindingQueue =
+        new PathfindingRequestQueue();
+    private readonly PathfindingRequestQueue monsterPathfindingQueue =
+        new PathfindingRequestQueue();
     private readonly List<ResourceObjectDefinition> runtimeSpawnDefinitions =
         new List<ResourceObjectDefinition>();
     private readonly Dictionary<ResourceObjectDefinition, float> runtimeSpawnTimers =
@@ -706,12 +722,11 @@ public class MapManager : MonoBehaviour
     [SerializeField] private GameObject productionProgressBarPrefab;
 
     private MapSettings settings;
-    private float nextPathfindingExecutionTime;
-    private bool isExecutingPathfindingRequest;
+    private int pathfindingExecutionDepth;
 
     public bool IsExecutingPathfindingRequest
     {
-        get { return isExecutingPathfindingRequest; }
+        get { return pathfindingExecutionDepth > 0; }
     }
 
     private Vector2 mapSize
@@ -4685,10 +4700,10 @@ public class MapManager : MonoBehaviour
         bool prioritizeRoads = false)
     {
         waypoints = null;
-        if (!isExecutingPathfindingRequest)
+        if (!IsExecutingPathfindingRequest)
         {
             Debug.LogError(
-                "Pathfinding must be requested through the MapManager queue.",
+                "Pathfinding must run within a MapManager pathfinding request.",
                 this);
             return false;
         }
@@ -7844,7 +7859,8 @@ public class MapManager : MonoBehaviour
         UpdateRuntimeResourceSpawning();
         UpdateRuntimeEnvironmentSpawning();
         UpdatePathComponentCacheBuild();
-        ProcessNextPathfindingRequest();
+        ProcessNextPathfindingRequest(villagerPathfindingQueue);
+        ProcessNextPathfindingRequest(monsterPathfindingQueue);
         if (!IsWorldInteractionActive)
         {
             return;
@@ -7894,6 +7910,18 @@ public class MapManager : MonoBehaviour
         string requestKey,
         Action action)
     {
+        PathfindingQueueType queueType = requester is Monster
+            ? PathfindingQueueType.Monster
+            : PathfindingQueueType.Villager;
+        return EnqueuePathfindingRequest(queueType, requester, requestKey, action);
+    }
+
+    public bool EnqueuePathfindingRequest(
+        PathfindingQueueType queueType,
+        MonoBehaviour requester,
+        string requestKey,
+        Action action)
+    {
         if (requester == null
             || string.IsNullOrWhiteSpace(requestKey)
             || action == null)
@@ -7904,7 +7932,14 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
-        foreach (PathfindingRequest request in pathfindingRequests)
+        PathfindingRequestQueue queue = GetPathfindingRequestQueue(queueType);
+        if (queue == null)
+        {
+            Debug.LogError("A pathfinding request requires a valid queue type.", this);
+            return false;
+        }
+
+        foreach (PathfindingRequest request in queue.requests)
         {
             if (request.requester == requester && request.key == requestKey)
             {
@@ -7913,7 +7948,7 @@ public class MapManager : MonoBehaviour
             }
         }
 
-        pathfindingRequests.Add(new PathfindingRequest
+        queue.requests.Add(new PathfindingRequest
         {
             requester = requester,
             key = requestKey,
@@ -7929,13 +7964,8 @@ public class MapManager : MonoBehaviour
             return;
         }
 
-        for (int index = pathfindingRequests.Count - 1; index >= 0; index--)
-        {
-            if (pathfindingRequests[index].requester == requester)
-            {
-                pathfindingRequests.RemoveAt(index);
-            }
-        }
+        CancelPathfindingRequests(villagerPathfindingQueue, requester);
+        CancelPathfindingRequests(monsterPathfindingQueue, requester);
     }
 
     public void CancelPathfindingRequest(MonoBehaviour requester, string requestKey)
@@ -7945,14 +7975,8 @@ public class MapManager : MonoBehaviour
             return;
         }
 
-        for (int index = pathfindingRequests.Count - 1; index >= 0; index--)
-        {
-            PathfindingRequest request = pathfindingRequests[index];
-            if (request.requester == requester && request.key == requestKey)
-            {
-                pathfindingRequests.RemoveAt(index);
-            }
-        }
+        CancelPathfindingRequest(villagerPathfindingQueue, requester, requestKey);
+        CancelPathfindingRequest(monsterPathfindingQueue, requester, requestKey);
     }
 
     public bool HasQueuedPathfindingRequest(MonoBehaviour requester)
@@ -7962,7 +7986,76 @@ public class MapManager : MonoBehaviour
             return false;
         }
 
-        foreach (PathfindingRequest request in pathfindingRequests)
+        return HasQueuedPathfindingRequest(villagerPathfindingQueue, requester)
+            || HasQueuedPathfindingRequest(monsterPathfindingQueue, requester);
+    }
+
+    public bool TryExecuteCombatPathfindingRequest(
+        Combatant requester,
+        Action action)
+    {
+        if (requester == null
+            || !requester.isActiveAndEnabled
+            || !requester.IsCombatEngaged
+            || action == null)
+        {
+            Debug.LogError(
+                "Direct combat pathfinding requires an active combatant and an action.",
+                this);
+            return false;
+        }
+
+        if (settings == null)
+        {
+            Debug.LogError(
+                "Direct combat pathfinding requires loaded map settings.",
+                this);
+            return false;
+        }
+
+        if (!requester.TryBeginDirectPathfindingRequest(
+                settings.combatPathfindingRequestCooldownSeconds))
+        {
+            return false;
+        }
+
+        ExecutePathfindingAction(action);
+        return true;
+    }
+
+    private static void CancelPathfindingRequests(
+        PathfindingRequestQueue queue,
+        MonoBehaviour requester)
+    {
+        for (int index = queue.requests.Count - 1; index >= 0; index--)
+        {
+            if (queue.requests[index].requester == requester)
+            {
+                queue.requests.RemoveAt(index);
+            }
+        }
+    }
+
+    private static void CancelPathfindingRequest(
+        PathfindingRequestQueue queue,
+        MonoBehaviour requester,
+        string requestKey)
+    {
+        for (int index = queue.requests.Count - 1; index >= 0; index--)
+        {
+            PathfindingRequest request = queue.requests[index];
+            if (request.requester == requester && request.key == requestKey)
+            {
+                queue.requests.RemoveAt(index);
+            }
+        }
+    }
+
+    private static bool HasQueuedPathfindingRequest(
+        PathfindingRequestQueue queue,
+        MonoBehaviour requester)
+    {
+        foreach (PathfindingRequest request in queue.requests)
         {
             if (request.requester == requester)
             {
@@ -7973,37 +8066,63 @@ public class MapManager : MonoBehaviour
         return false;
     }
 
-    private void ProcessNextPathfindingRequest()
+    private PathfindingRequestQueue GetPathfindingRequestQueue(
+        PathfindingQueueType queueType)
     {
-        if (isExecutingPathfindingRequest
+        switch (queueType)
+        {
+            case PathfindingQueueType.Villager:
+                return villagerPathfindingQueue;
+            case PathfindingQueueType.Monster:
+                return monsterPathfindingQueue;
+            default:
+                return null;
+        }
+    }
+
+    private void ProcessNextPathfindingRequest(PathfindingRequestQueue queue)
+    {
+        if (queue.isExecuting
             || settings == null
-            || Time.time < nextPathfindingExecutionTime)
+            || Time.time < queue.nextExecutionTime)
         {
             return;
         }
 
-        while (pathfindingRequests.Count > 0)
+        while (queue.requests.Count > 0)
         {
-            PathfindingRequest request = pathfindingRequests[0];
-            pathfindingRequests.RemoveAt(0);
+            PathfindingRequest request = queue.requests[0];
+            queue.requests.RemoveAt(0);
             if (request.requester == null || !request.requester.isActiveAndEnabled)
             {
                 continue;
             }
 
-            nextPathfindingExecutionTime =
-                Time.time + settings.pathfindingRequestIntervalSeconds;
-            isExecutingPathfindingRequest = true;
+            queue.nextExecutionTime = Time.time + settings.pathfindingRequestIntervalSeconds;
+            queue.isExecuting = true;
             try
             {
-                request.action();
+                ExecutePathfindingAction(request.action);
             }
             finally
             {
-                isExecutingPathfindingRequest = false;
+                queue.isExecuting = false;
             }
 
             return;
+        }
+    }
+
+    private void ExecutePathfindingAction(Action action)
+    {
+        pathfindingExecutionDepth++;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            pathfindingExecutionDepth--;
         }
     }
 

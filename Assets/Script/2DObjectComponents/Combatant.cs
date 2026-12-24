@@ -15,6 +15,7 @@ public abstract class Combatant : Mover
     private Color[] damageFlashOriginalColors;
     private Combatant currentTarget;
     private MapManager.PathResult currentTargetPath;
+    private MapManager.PathResult cooldownAlignmentPath;
     private Combatant cooldownAlignmentTarget;
     private float health;
     private float damageFlashDurationSeconds;
@@ -22,6 +23,7 @@ public abstract class Combatant : Mover
     private float attackWindupTimer;
     private float attackAnimationEndTime;
     private float nextAttackAllowedTime;
+    private float nextDirectPathfindingRequestTime;
     private float detectionTimer;
     private bool attackInProgress;
     private bool attackHasImpacted;
@@ -97,6 +99,17 @@ public abstract class Combatant : Mover
     protected virtual float DetectionReactionTime
     {
         get { return combatSettings != null ? combatSettings.monsterReactionTimeSeconds : 0f; }
+    }
+
+    internal bool TryBeginDirectPathfindingRequest(float cooldownSeconds)
+    {
+        if (Time.time < nextDirectPathfindingRequestTime)
+        {
+            return false;
+        }
+
+        nextDirectPathfindingRequestTime = Time.time + cooldownSeconds;
+        return true;
     }
 
     protected override void Awake()
@@ -814,13 +827,13 @@ public abstract class Combatant : Mover
             {
                 cooldownAlignmentTarget = target;
                 cooldownAlignmentSide = 0f;
+                cooldownAlignmentPath = null;
                 isCooldownAlignmentPending = true;
                 MapManager mapManager = MapManager.Instance;
                 if (mapManager != null)
                 {
-                    mapManager.EnqueuePathfindingRequest(
+                    bool requestAccepted = mapManager.TryExecuteCombatPathfindingRequest(
                         this,
-                        "combat-alignment",
                         () =>
                         {
                             isCooldownAlignmentPending = false;
@@ -831,15 +844,31 @@ public abstract class Combatant : Mover
                                 return;
                             }
 
-                            cooldownAlignmentSide =
-                                TryFindShorterCooldownAlignmentSide(target, out float side)
-                                    ? side
-                                    : 0f;
+                            if (TryFindShorterCooldownAlignmentPath(
+                                    target,
+                                    out float side,
+                                    out MapManager.PathResult alignmentPath))
+                            {
+                                cooldownAlignmentSide = side;
+                                cooldownAlignmentPath = alignmentPath;
+                            }
+                            else
+                            {
+                                cooldownAlignmentSide = 0f;
+                                cooldownAlignmentPath = null;
+                            }
                         });
+                    if (!requestAccepted)
+                    {
+                        isCooldownAlignmentPending = false;
+                        cooldownAlignmentTarget = null;
+                        cooldownAlignmentPath = null;
+                    }
                 }
                 else
                 {
                     isCooldownAlignmentPending = false;
+                    cooldownAlignmentPath = null;
                 }
             }
 
@@ -849,7 +878,16 @@ public abstract class Combatant : Mover
                 Vector3 destination = target.transform.position
                     + Vector3.right * (cooldownAlignmentSide * AttackRange);
                 UpdateFacingFromDirection(destination - transform.position);
-                MoveTo(destination);
+                if (cooldownAlignmentPath != null)
+                {
+                    MapManager.PathResult alignmentPath = cooldownAlignmentPath;
+                    cooldownAlignmentPath = null;
+                    MoveToPrecomputedCombatPath(alignmentPath);
+                }
+                else
+                {
+                    MoveToCombatTarget(destination);
+                }
                 if (HasFailedPathRequest)
                 {
                     LogCombatPathFailure(target);
@@ -879,12 +917,12 @@ public abstract class Combatant : Mover
         UpdateFacingFromDirection(target.transform.position - transform.position);
         if (currentTargetPath != null)
         {
-            MoveToPrecomputedPath(currentTargetPath);
+            MoveToPrecomputedCombatPath(currentTargetPath);
             currentTargetPath = null;
         }
         else
         {
-            MoveToMovingTarget(target.transform.position, AttackRange);
+            MoveToMovingCombatTarget(target.transform.position, AttackRange);
         }
         if (HasFailedPathRequest)
         {
@@ -896,9 +934,13 @@ public abstract class Combatant : Mover
         }
     }
 
-    private bool TryFindShorterCooldownAlignmentSide(Combatant target, out float side)
+    private bool TryFindShorterCooldownAlignmentPath(
+        Combatant target,
+        out float side,
+        out MapManager.PathResult selectedPath)
     {
         side = 0f;
+        selectedPath = null;
         MapManager mapManager = MapManager.Instance;
         if (mapManager == null || AttackRange <= 0f)
         {
@@ -911,13 +953,13 @@ public abstract class Combatant : Mover
             transform.position,
             leftDestination,
             0f,
-            out List<Vector3> leftWaypoints,
+            out MapManager.PathResult leftPath,
             PrioritizeRoadPaths);
         bool hasRightPath = mapManager.TryFindPath(
             transform.position,
             rightDestination,
             0f,
-            out List<Vector3> rightWaypoints,
+            out MapManager.PathResult rightPath,
             PrioritizeRoadPaths);
         if (!hasLeftPath && !hasRightPath)
         {
@@ -926,36 +968,18 @@ public abstract class Combatant : Mover
 
         if (hasLeftPath
             && (!hasRightPath
-                || GetPathLength(transform.position, leftWaypoints)
-                    <= GetPathLength(transform.position, rightWaypoints)))
+                || leftPath.Length <= rightPath.Length))
         {
             side = -1f;
+            selectedPath = leftPath;
         }
         else
         {
             side = 1f;
+            selectedPath = rightPath;
         }
 
         return true;
-    }
-
-    private static float GetPathLength(Vector3 start, List<Vector3> waypoints)
-    {
-        if (waypoints == null)
-        {
-            return float.PositiveInfinity;
-        }
-
-        float pathLength = 0f;
-        Vector2 previousPosition = start;
-        foreach (Vector3 waypoint in waypoints)
-        {
-            Vector2 waypointPosition = waypoint;
-            pathLength += Vector2.Distance(previousPosition, waypointPosition);
-            previousPosition = waypointPosition;
-        }
-
-        return pathLength;
     }
 
     private void ResetCooldownAlignment()
@@ -968,6 +992,7 @@ public abstract class Combatant : Mover
 
         cooldownAlignmentTarget = null;
         cooldownAlignmentSide = 0f;
+        cooldownAlignmentPath = null;
         isCooldownAlignmentPending = false;
     }
 

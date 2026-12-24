@@ -3531,6 +3531,8 @@ public class GameData
                     settings.mapSettings.movingDestinationReplanThresholdCells)
                 || !IsFinitePositive(
                     settings.mapSettings.pathfindingRequestIntervalSeconds)
+                || !IsFinitePositive(
+                    settings.mapSettings.combatPathfindingRequestCooldownSeconds)
                 || settings.mapSettings.targetPathSearchCandidateLimit <= 0
                 || !IsFinitePositive(settings.mapSettings.targetPathDetourRatio)
                 || settings.mapSettings.targetPathDetourRatio < 1f)
@@ -3542,7 +3544,8 @@ public class GameData
                     + "settings, a roadMovementSpeedMultiplier of at least 1, a positive roadTileSpacing, "
                     + "a finite non-negative roadMovementBonusRange, a non-negative manaCostPerKeyPoint, "
                     + "a positive stuckMovementTimeoutSeconds, and a positive "
-                    + "movingDestinationReplanThresholdCells and pathfindingRequestIntervalSeconds, "
+                    + "movingDestinationReplanThresholdCells, pathfindingRequestIntervalSeconds, "
+                    + "and combatPathfindingRequestCooldownSeconds, "
                     + "a positive targetPathSearchCandidateLimit, and a targetPathDetourRatio of at least 1.");
                 return new GameSettingsCollection();
             }

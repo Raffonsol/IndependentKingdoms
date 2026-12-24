@@ -588,6 +588,7 @@ public class MonsterManager : MonoBehaviour
         {
             string requestKey = "monster-attack-spawn-" + nextAttackSpawnRequestId++;
             if (!mapManager.EnqueuePathfindingRequest(
+                    MapManager.PathfindingQueueType.Monster,
                     this,
                     requestKey,
                     () =>

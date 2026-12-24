@@ -28,6 +28,7 @@ public class Mover : MonoBehaviour
     private int pathfindingRevision = -1;
     private bool pathCompleted;
     private bool hasPathRequest;
+    private bool pathIsCombatNavigation;
     private bool isWaitingForPathfinding;
     private bool isFollowingDirectPath;
     private bool loggedMissingMapManagerForPathfinding;
@@ -317,7 +318,7 @@ public class Mover : MonoBehaviour
 
         pathCompleted = false;
         hasPathRequest = false;
-        MoveTo(requestedDestination, requestedArrivalDistance);
+        MoveTo(requestedDestination, requestedArrivalDistance, 0f, pathIsCombatNavigation);
     }
 
     private void ResetMovementProgressTracking()
@@ -552,6 +553,7 @@ public class Mover : MonoBehaviour
         }
 
         hasPathRequest = false;
+        pathIsCombatNavigation = false;
         isWaitingForPathfinding = false;
         isFollowingDirectPath = false;
         pathWaypoints.Clear();
@@ -583,7 +585,24 @@ public class Mover : MonoBehaviour
         MoveTo(targetPosition, arrivalDistance, 0f);
     }
 
+    protected void MoveToCombatTarget(Vector3 targetPosition)
+    {
+        MoveTo(targetPosition, 0f, 0f, true);
+    }
+
     protected void MoveToPrecomputedPath(MapManager.PathResult path)
+    {
+        MoveToPrecomputedPath(path, false);
+    }
+
+    protected void MoveToPrecomputedCombatPath(MapManager.PathResult path)
+    {
+        MoveToPrecomputedPath(path, true);
+    }
+
+    private void MoveToPrecomputedPath(
+        MapManager.PathResult path,
+        bool isCombatNavigation)
     {
         MapManager mapManager = MapManager.Instance;
         if (path == null)
@@ -602,6 +621,7 @@ public class Mover : MonoBehaviour
         Vector2Int destinationCell =
             WorldPositionToGridCell(path.Destination, mapManager.GridCellSize);
         bool matchesCurrentRequest = hasPathRequest
+            && pathIsCombatNavigation == isCombatNavigation
             && requestedDestinationCell == destinationCell
             && Mathf.Approximately(requestedArrivalDistance, path.ArrivalDistance)
             && requestedRoadPriority == path.PrioritizeRoads
@@ -617,7 +637,7 @@ public class Mover : MonoBehaviour
                 == WorldPositionToGridCell(transform.position, mapManager.GridCellSize);
         if (!routeIsCurrent)
         {
-            MoveTo(path.Destination, path.ArrivalDistance);
+            MoveTo(path.Destination, path.ArrivalDistance, 0f, isCombatNavigation);
             return;
         }
 
@@ -627,6 +647,7 @@ public class Mover : MonoBehaviour
         requestedRoadPriority = path.PrioritizeRoads;
         pathfindingRevision = path.PathfindingRevision;
         hasPathRequest = true;
+        pathIsCombatNavigation = isCombatNavigation;
         isWaitingForPathfinding = false;
         mapManager.CancelPathfindingRequest(this, "movement-route");
         isFollowingDirectPath = false;
@@ -658,6 +679,20 @@ public class Mover : MonoBehaviour
         MoveTo(targetPosition, arrivalDistance, destinationReplanThreshold);
     }
 
+    protected void MoveToMovingCombatTarget(Vector3 targetPosition, float arrivalDistance)
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            MoveTo(targetPosition, arrivalDistance, 0f, true);
+            return;
+        }
+
+        float destinationReplanThreshold =
+            mapManager.GridCellSize * mapSettings.movingDestinationReplanThresholdCells;
+        MoveTo(targetPosition, arrivalDistance, destinationReplanThreshold, true);
+    }
+
     protected void MoveDirectlyAlongPath(List<Vector3> waypoints)
     {
         StopMoving();
@@ -674,6 +709,7 @@ public class Mover : MonoBehaviour
         requestedRoadPriority = false;
         pathCompleted = false;
         hasPathRequest = true;
+        pathIsCombatNavigation = false;
         isFollowingDirectPath = true;
         UpdateFacingFromDirection(pathWaypoints[0] - transform.position);
     }
@@ -682,6 +718,15 @@ public class Mover : MonoBehaviour
         Vector3 targetPosition,
         float arrivalDistance,
         float destinationReplanThreshold)
+    {
+        MoveTo(targetPosition, arrivalDistance, destinationReplanThreshold, false);
+    }
+
+    private void MoveTo(
+        Vector3 targetPosition,
+        float arrivalDistance,
+        float destinationReplanThreshold,
+        bool isCombatNavigation)
     {
         MapManager mapManager = MapManager.Instance;
         if (mapManager == null)
@@ -729,12 +774,30 @@ public class Mover : MonoBehaviour
         requestedArrivalDistance = arrivalDistance;
         requestedRoadPriority = prioritizeRoads;
         hasPathRequest = true;
+        pathIsCombatNavigation = isCombatNavigation;
         pathCompleted = false;
         isWaitingForPathfinding = true;
-        mapManager.EnqueuePathfindingRequest(
-            this,
-            "movement-route",
-            () => RebuildPath(mapManager));
+        if (isCombatNavigation)
+        {
+            mapManager.CancelPathfindingRequest(this, "movement-route");
+            if (!mapManager.TryExecuteCombatPathfindingRequest(
+                    this as Combatant,
+                    () => RebuildPath(mapManager)))
+            {
+                isWaitingForPathfinding = false;
+                if (!HasEstablishedPath)
+                {
+                    hasPathRequest = false;
+                }
+            }
+        }
+        else
+        {
+            mapManager.EnqueuePathfindingRequest(
+                this,
+                "movement-route",
+                () => RebuildPath(mapManager));
+        }
     }
 
     private void RebuildPath(MapManager mapManager)
@@ -813,7 +876,7 @@ public class Mover : MonoBehaviour
         }
 
         hasPathRequest = false;
-        MoveTo(requestedDestination, requestedArrivalDistance);
+        MoveTo(requestedDestination, requestedArrivalDistance, 0f, pathIsCombatNavigation);
     }
 
     private void FollowPath(float deltaTime)
@@ -831,7 +894,11 @@ public class Mover : MonoBehaviour
         {
             if (DoesPathNeedRebuild(mapManager))
             {
-                MoveTo(requestedDestination, requestedArrivalDistance);
+                MoveTo(
+                    requestedDestination,
+                    requestedArrivalDistance,
+                    0f,
+                    pathIsCombatNavigation);
             }
             else
             {

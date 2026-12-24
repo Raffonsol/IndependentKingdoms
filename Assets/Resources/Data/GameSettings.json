@@ -53,7 +53,8 @@
         "manaCostPerKeyPoint": 1,
         "stuckMovementTimeoutSeconds": 2,
         "movingDestinationReplanThresholdCells": 0.5,
-        "pathfindingRequestIntervalSeconds": 0.5,
+        "pathfindingRequestIntervalSeconds": 0.05,
+        "combatPathfindingRequestCooldownSeconds": 1,
         "targetPathSearchCandidateLimit": 4,
         "targetPathDetourRatio": 1.6
     },
