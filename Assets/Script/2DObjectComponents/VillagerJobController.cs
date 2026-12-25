@@ -3102,9 +3102,63 @@ public class VillagerJobController : MonoBehaviour
         ResetForagingSearch();
     }
 
-    public void UpdateEmergencyFoodSearch()
+    public bool TrySelectEmergencyFoodResource(
+        MapManager mapManager,
+        out ResourceObject resource,
+        out MapManager.PathResult path)
     {
+        resource = null;
+        path = null;
+        return mapManager != null
+            && mapManager.TryGetClosestReachableResourceObject(
+                villager,
+                ResourceType.Food,
+                villager.transform.position,
+                false,
+                unreachableResources,
+                settings.gatheringDistance,
+                false,
+                out resource,
+                out path);
+    }
+
+    public bool BeginEmergencyFoodForaging(
+        ResourceObject resource,
+        MapManager.PathResult path)
+    {
+        if (resource == null
+            || path == null
+            || !resource.CanGather(ResourceType.Food, false))
+        {
+            return false;
+        }
+
+        ReleaseForagingResource(MapManager.Instance);
+        foragingResource = resource;
+        foragingResourceType = ResourceType.Food;
+        foragingPath = path;
+        isForagingForJob = false;
+        nextResourceSearchTime = 0f;
+        isWaitingToApproachResource = true;
+        foragingReactionTimer = villager.GetReactionTimeForAction();
+        foragingInteractionPosition = path.Destination;
+        foragingInteractionDistance = path.ArrivalDistance;
+        foragingInteractionResource = resource;
+        foragingInteractionResourceType = ResourceType.Food;
+        foragingInteractionArrivalDistance = settings.gatheringDistance;
+        foragingInteractionPathfindingRevision = path.PathfindingRevision;
+        return true;
+    }
+
+    public bool UpdateEmergencyFoodSearch()
+    {
+        if (foragingResource == null)
+        {
+            return false;
+        }
+
         UpdateForaging(false);
+        return foragingResource != null;
     }
 
     public void ReleaseForagingResource()
@@ -3223,6 +3277,12 @@ public class VillagerJobController : MonoBehaviour
                 && foragingResource.CanBeFullyGatheredByBareHand(foragingResourceType)))
         {
             ReleaseForagingResource(mapManager);
+            if (!isForagerJob)
+            {
+                villager.StopForagingMovement();
+                return false;
+            }
+
             if (Time.time < nextResourceSearchTime)
             {
                 villager.StopForagingMovement();

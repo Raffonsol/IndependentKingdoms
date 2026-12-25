@@ -5,6 +5,21 @@ public abstract class Combatant : Mover
 {
     private const float CombatStatusLogIntervalSeconds = 5f;
 
+    private sealed class UnreachableTargetRecord
+    {
+        public int pathfindingRevision;
+        public Vector2Int targetCell;
+        public Vector2Int startCell;
+    }
+
+    protected enum DeathCause
+    {
+        Unknown,
+        Combat,
+        Damage,
+        Starvation
+    }
+
     private static readonly List<Combatant> activeCombatants = new List<Combatant>();
 
     private int factionId;
@@ -35,8 +50,10 @@ public abstract class Combatant : Mover
     private float combatStatusLogTimer;
     private string combatMovementPurpose = "approaching target";
     private bool loggedCombatPathFailure;
-    private bool isEnemyDetectionPending;
+    private bool isCombatTargetPathSearchPending;
     private bool isCooldownAlignmentPending;
+    private readonly Dictionary<Combatant, UnreachableTargetRecord> unreachableTargets =
+        new Dictionary<Combatant, UnreachableTargetRecord>();
 
     public int FactionId
     {
@@ -80,6 +97,7 @@ public abstract class Combatant : Mover
 
     public bool IsAlive { get; private set; }
     public bool IsCombatEngaged { get; private set; }
+    protected DeathCause CauseOfDeath { get; private set; }
     internal Combatant CurrentCombatTarget
     {
         get { return currentTarget; }
@@ -194,56 +212,22 @@ public abstract class Combatant : Mover
         if (currentTarget == null)
         {
             detectionTimer -= Time.deltaTime;
-            if (detectionTimer <= 0f && !isEnemyDetectionPending)
+            if (detectionTimer <= 0f && !isCombatTargetPathSearchPending)
             {
-                MapManager mapManager = MapManager.Instance;
-                if (mapManager != null)
+                Combatant detectedTarget = FindEnemyInDetectionRange(false, out _);
+                Villager candidateVillager = this as Villager;
+                if (candidateVillager != null && !IsAssignedCombatJob())
                 {
-                    isEnemyDetectionPending = true;
-                    if (this is Villager waitingVillager)
-                    {
-                        waitingVillager.SetPathfindingDecisionWaiting(true);
-                    }
-
-                    mapManager.EnqueuePathfindingRequest(
-                        this,
-                        "combat-detection",
-                        () =>
-                        {
-                            isEnemyDetectionPending = false;
-                            if (!isActiveAndEnabled || !IsAlive)
-                            {
-                                return;
-                            }
-
-                            if (this is Villager searchingVillager)
-                            {
-                                searchingVillager.SetPathfindingDecisionWaiting(false);
-                            }
-
-                            if (currentTarget == null)
-                            {
-                                Combatant detectedTarget = FindEnemyInDetectionRange(
-                                    out MapManager.PathResult path);
-                                Villager candidateVillager = this as Villager;
-                                if (candidateVillager != null
-                                    && !IsAssignedCombatJob())
-                                {
-                                    candidateVillager.ReportNearbyCombatTarget(
-                                        detectedTarget,
-                                        path);
-                                }
-                                else
-                                {
-                                    EngageTarget(detectedTarget, false, path);
-                                }
-                            }
-
-                            detectionTimer = Mathf.Max(
-                                Time.deltaTime,
-                                DetectionReactionTime
-                                    * combatSettings.detectionIntervalReactionTimeMultiplier);
-                        });
+                    candidateVillager.ReportNearbyCombatTarget(detectedTarget, null);
+                    ResetEnemyDetectionTimer();
+                }
+                else if (detectedTarget != null)
+                {
+                    QueueCombatTargetPathSearch();
+                }
+                else
+                {
+                    ResetEnemyDetectionTimer();
                 }
             }
         }
@@ -411,7 +395,7 @@ public abstract class Combatant : Mover
 
         if (health <= 0f)
         {
-            Die(attacker);
+            Die(attacker, attacker != null ? DeathCause.Combat : DeathCause.Damage);
         }
     }
 
@@ -493,7 +477,78 @@ public abstract class Combatant : Mover
     {
     }
 
-    private Combatant FindEnemyInDetectionRange(out MapManager.PathResult selectedPath)
+    internal bool TryFindReachableEnemyInDetectionRange(
+        out Combatant detected,
+        out MapManager.PathResult selectedPath)
+    {
+        detected = FindEnemyInDetectionRange(true, out selectedPath);
+        return detected != null;
+    }
+
+    private void QueueCombatTargetPathSearch()
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            ResetEnemyDetectionTimer();
+            return;
+        }
+
+        isCombatTargetPathSearchPending = true;
+        Villager waitingVillager = this as Villager;
+        if (waitingVillager != null)
+        {
+            waitingVillager.SetPathfindingDecisionWaiting(true);
+        }
+
+        if (!mapManager.EnqueuePathfindingRequest(
+                this,
+                "combat-target-route",
+                () =>
+                {
+                    isCombatTargetPathSearchPending = false;
+                    if (!isActiveAndEnabled || !IsAlive)
+                    {
+                        return;
+                    }
+
+                    Villager searchingVillager = this as Villager;
+                    if (searchingVillager != null)
+                    {
+                        searchingVillager.SetPathfindingDecisionWaiting(false);
+                    }
+
+                    if (currentTarget == null
+                        && TryFindReachableEnemyInDetectionRange(
+                            out Combatant target,
+                            out MapManager.PathResult path))
+                    {
+                        EngageTarget(target, false, path);
+                    }
+
+                    ResetEnemyDetectionTimer();
+                }))
+        {
+            isCombatTargetPathSearchPending = false;
+            if (waitingVillager != null)
+            {
+                waitingVillager.SetPathfindingDecisionWaiting(false);
+            }
+
+            ResetEnemyDetectionTimer();
+        }
+    }
+
+    private void ResetEnemyDetectionTimer()
+    {
+        detectionTimer = Mathf.Max(
+            Time.deltaTime,
+            DetectionReactionTime * combatSettings.detectionIntervalReactionTimeMultiplier);
+    }
+
+    private Combatant FindEnemyInDetectionRange(
+        bool findPath,
+        out MapManager.PathResult selectedPath)
     {
         selectedPath = null;
 
@@ -506,20 +561,22 @@ public abstract class Combatant : Mover
         Vector2Int ownCell = WorldPositionToGridCell(transform.position, gridCellSize);
         Vector2Int forward = FacingDirection;
         Combatant detected = null;
+        float nearestDistance = float.PositiveInfinity;
         bool respectTargetFilters = !(this is Villager) || IsAssignedCombatJob();
         List<KeyValuePair<float, Combatant>> candidates =
-            new List<KeyValuePair<float, Combatant>>();
+            findPath ? new List<KeyValuePair<float, Combatant>>() : null;
         MapManager mapManager = MapManager.Instance;
-        if (mapManager == null)
-        {
-            return null;
-        }
 
         for (int index = activeCombatants.Count - 1; index >= 0; index--)
         {
             Combatant candidate = activeCombatants[index];
             if (candidate == null || !candidate.IsAlive || !candidate.isActiveAndEnabled)
             {
+                if (!ReferenceEquals(candidate, null))
+                {
+                    unreachableTargets.Remove(candidate);
+                }
+
                 activeCombatants.RemoveAt(index);
                 continue;
             }
@@ -548,12 +605,41 @@ public abstract class Combatant : Mover
                 continue;
             }
 
-            candidates.Add(new KeyValuePair<float, Combatant>(
-                Vector2.Distance(transform.position, candidate.transform.position),
-                candidate));
+            if (IsKnownUnreachable(candidate, mapManager, ownCell, gridCellSize))
+            {
+                continue;
+            }
+
+            float distance = Vector2.Distance(
+                transform.position,
+                candidate.transform.position);
+            if (findPath)
+            {
+                candidates.Add(new KeyValuePair<float, Combatant>(distance, candidate));
+            }
+            else if (distance < nearestDistance)
+            {
+                nearestDistance = distance;
+                detected = candidate;
+            }
+        }
+
+        if (!findPath)
+        {
+            return detected;
         }
 
         candidates.Sort((first, second) => first.Key.CompareTo(second.Key));
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
+        if (mapManager == null)
+        {
+            return null;
+        }
+
         Combatant fallbackTarget = null;
         MapManager.PathResult fallbackPath = null;
         float fallbackRatio = float.PositiveInfinity;
@@ -563,6 +649,12 @@ public abstract class Combatant : Mover
         for (int index = 0; index < candidateCount; index++)
         {
             Combatant candidate = candidates[index].Value;
+            if (Vector2.Distance(transform.position, candidate.transform.position)
+                <= AttackRange)
+            {
+                return candidate;
+            }
+
             if (!mapManager.TryFindPath(
                     transform.position,
                     candidate.transform.position,
@@ -573,6 +665,7 @@ public abstract class Combatant : Mover
                 || candidatePath.Waypoints == null
                 || candidatePath.Waypoints.Count == 0)
             {
+                RememberUnreachable(candidate, mapManager, ownCell, gridCellSize);
                 continue;
             }
 
@@ -595,6 +688,50 @@ public abstract class Combatant : Mover
         detected = fallbackTarget;
         selectedPath = fallbackPath;
         return detected;
+    }
+
+    private bool IsKnownUnreachable(
+        Combatant candidate,
+        MapManager mapManager,
+        Vector2Int startCell,
+        float gridCellSize)
+    {
+        if (mapManager == null
+            || !unreachableTargets.TryGetValue(
+                candidate,
+                out UnreachableTargetRecord record))
+        {
+            return false;
+        }
+
+        Vector2Int targetCell = WorldPositionToGridCell(
+            candidate.transform.position,
+            gridCellSize);
+        if (record.pathfindingRevision == mapManager.PathfindingRevision
+            && record.startCell == startCell
+            && record.targetCell == targetCell)
+        {
+            return true;
+        }
+
+        unreachableTargets.Remove(candidate);
+        return false;
+    }
+
+    private void RememberUnreachable(
+        Combatant candidate,
+        MapManager mapManager,
+        Vector2Int startCell,
+        float gridCellSize)
+    {
+        unreachableTargets[candidate] = new UnreachableTargetRecord
+        {
+            pathfindingRevision = mapManager.PathfindingRevision,
+            startCell = startCell,
+            targetCell = WorldPositionToGridCell(
+                candidate.transform.position,
+                gridCellSize)
+        };
     }
 
     private void EngageTarget(
@@ -1282,13 +1419,18 @@ public abstract class Combatant : Mover
         return null;
     }
 
-    protected void Die(Combatant killer = null)
+    protected void Die(
+        Combatant killer = null,
+        DeathCause cause = DeathCause.Unknown)
     {
         if (!IsAlive)
         {
             return;
         }
 
+        CauseOfDeath = cause == DeathCause.Unknown && killer != null
+            ? DeathCause.Combat
+            : cause;
         Debug.Log(
             "[Combat] " + name + " died"
             + (killer != null ? " to '" + killer.name + "'" : "")

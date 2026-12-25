@@ -28,6 +28,7 @@ public class VillagerBrain : MonoBehaviour
     private int selectedLootRevision = -1;
     private int selectedLootPathfindingRevision = -1;
     private bool isLootSearchPending;
+    private bool isCombatTargetSearchPending;
     private Combatant nearbyCombatTarget;
     private MapManager.PathResult nearbyCombatPath;
 
@@ -366,7 +367,7 @@ public class VillagerBrain : MonoBehaviour
             villager.CanChooseCommunityStorageOperation);
         float lootPriority = GetLootPriority(mapManager, isCriticalFatigueRest);
         return lootPriority > storagePriority
-            && villager.TryRunLootPickupOperation(selectedLootTarget, selectedLootPath);
+            && TryRunSelectedLootOperation();
     }
 
     private float GetCommunityStoragePriority(bool isAvailable)
@@ -409,8 +410,13 @@ public class VillagerBrain : MonoBehaviour
             return settings.preferredLootPickupOperationPriority;
         }
 
+        float distance = selectedLootPath != null
+            ? selectedLootPath.Length
+            : Vector2.Distance(
+                villager.transform.position,
+                selectedLootTarget.transform.position);
         float proximity = 1f - Mathf.Clamp01(
-            selectedLootPath.Length
+            distance
                 / (mapManager.GridCellSize * settings.lootPickupProximityPriorityRangeCells));
         return settings.lootPickupOperationPriority
             + settings.lootPickupProximityPriorityBonus * proximity;
@@ -464,13 +470,121 @@ public class VillagerBrain : MonoBehaviour
             case Operation.ConstructionAssistance:
                 return villager.TryRunConstructionAssistance();
             case Operation.Loot:
-                return villager.TryRunLootPickupOperation(
-                    selectedLootTarget,
-                    selectedLootPath);
+                return TryRunSelectedLootOperation();
             default:
                 Debug.LogError("VillagerBrain received an unsupported operation.", this);
                 return false;
         }
+    }
+
+    private bool TryRunSelectedLootOperation()
+    {
+        if (selectedLootTarget == null || !selectedLootTarget.IsAvailable)
+        {
+            return false;
+        }
+
+        if (selectedLootPath != null)
+        {
+            return villager.TryRunLootPickupOperation(selectedLootTarget, selectedLootPath);
+        }
+
+        DroppedLootSettings lootSettings = GameData.Instance.droppedLootSettings;
+        if (lootSettings != null
+            && Vector2.Distance(
+                villager.transform.position,
+                selectedLootTarget.transform.position)
+                <= lootSettings.pickupDistance)
+        {
+            return villager.TryRunLootPickupOperation(selectedLootTarget, null);
+        }
+
+        if (isLootSearchPending)
+        {
+            return true;
+        }
+
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            return false;
+        }
+
+        isLootSearchPending = true;
+        villager.SetPathfindingDecisionWaiting(true);
+        if (!mapManager.EnqueuePathfindingRequest(
+                this,
+                "loot-target-route",
+                () =>
+                {
+                    isLootSearchPending = false;
+                    if (villager == null || !villager.isActiveAndEnabled)
+                    {
+                        return;
+                    }
+
+                    villager.SetPathfindingDecisionWaiting(false);
+                    if (!IsLootOperationStillSelected())
+                    {
+                        return;
+                    }
+
+                    bool foundLoot = mapManager.TryGetNearestDroppedLoot(
+                        villager,
+                        out DroppedLoot loot,
+                        out bool preferred,
+                        out MapManager.PathResult path);
+                    selectedLootRevision = mapManager.DroppedLootRevision;
+                    selectedLootPathfindingRevision = mapManager.PathfindingRevision;
+                    if (!foundLoot)
+                    {
+                        selectedLootTarget = null;
+                        selectedLootPath = null;
+                        selectedLootPreferred = false;
+                        return;
+                    }
+
+                    selectedLootTarget = loot;
+                    selectedLootPath = path;
+                    selectedLootPreferred = preferred;
+                }))
+        {
+            isLootSearchPending = false;
+            villager.SetPathfindingDecisionWaiting(false);
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool IsLootOperationStillSelected()
+    {
+        if (!hasActiveOperation)
+        {
+            return false;
+        }
+
+        if (activeOperation == Operation.Loot)
+        {
+            return true;
+        }
+
+        if (activeOperation != Operation.CommunityStorage)
+        {
+            return false;
+        }
+
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null)
+        {
+            return false;
+        }
+
+        bool isCriticalFatigueRest = villager.IsRestingFromWork
+            || (villager.HasHome
+                && villager.Fatigue >= settings.homeRestStartFatigueThreshold);
+        return GetLootPriority(mapManager, isCriticalFatigueRest)
+            > GetCommunityStoragePriority(villager.CanChooseCommunityStorageOperation);
     }
 
     private bool TryRunNearbyCombatOperation()
@@ -481,13 +595,72 @@ public class VillagerBrain : MonoBehaviour
             return false;
         }
 
-        if (!villager.TryEngageCombatTarget(nearbyCombatTarget, nearbyCombatPath))
+        if (Vector2.Distance(
+                villager.transform.position,
+                nearbyCombatTarget.transform.position)
+            <= villager.AttackRange)
         {
+            bool engaged = villager.TryEngageCombatTarget(nearbyCombatTarget, null);
             SetNearbyCombatTarget(null, null);
+            return engaged;
+        }
+
+        MapManager mapManager = MapManager.Instance;
+        if (nearbyCombatPath != null
+            && mapManager != null
+            && nearbyCombatPath.PathfindingRevision == mapManager.PathfindingRevision)
+        {
+            bool engaged = villager.TryEngageCombatTarget(
+                nearbyCombatTarget,
+                nearbyCombatPath);
+            SetNearbyCombatTarget(null, null);
+            return engaged;
+        }
+
+        nearbyCombatPath = null;
+        if (isCombatTargetSearchPending)
+        {
+            return true;
+        }
+
+        if (mapManager == null)
+        {
             return false;
         }
 
-        SetNearbyCombatTarget(null, null);
+        isCombatTargetSearchPending = true;
+        villager.SetPathfindingDecisionWaiting(true);
+        if (!mapManager.EnqueuePathfindingRequest(
+                this,
+                "nearby-combat-target",
+                () =>
+                {
+                    isCombatTargetSearchPending = false;
+                    if (villager == null || !villager.isActiveAndEnabled)
+                    {
+                        return;
+                    }
+
+                    villager.SetPathfindingDecisionWaiting(false);
+                    if (!hasActiveOperation
+                        || activeOperation != Operation.Combat
+                        || villager.IsCombatEngaged
+                        || !villager.TryFindReachableEnemyInDetectionRange(
+                            out Combatant target,
+                            out MapManager.PathResult path))
+                    {
+                        SetNearbyCombatTarget(null, null);
+                        return;
+                    }
+
+                    SetNearbyCombatTarget(target, path);
+                }))
+        {
+            isCombatTargetSearchPending = false;
+            villager.SetPathfindingDecisionWaiting(false);
+            return false;
+        }
+
         return true;
     }
 
@@ -502,9 +675,10 @@ public class VillagerBrain : MonoBehaviour
 
         if (selectedLootTarget != null
             && selectedLootTarget.IsAvailable
-            && selectedLootPath != null
-            && selectedLootPath.PathfindingRevision == mapManager.PathfindingRevision
-            && selectedLootRevision == mapManager.DroppedLootRevision)
+            && selectedLootRevision == mapManager.DroppedLootRevision
+            && selectedLootPathfindingRevision == mapManager.PathfindingRevision
+            && (selectedLootPath == null
+                || selectedLootPath.PathfindingRevision == mapManager.PathfindingRevision))
         {
             return true;
         }
@@ -512,39 +686,13 @@ public class VillagerBrain : MonoBehaviour
         selectedLootTarget = null;
         selectedLootPath = null;
         selectedLootPreferred = false;
-        if (!isLootSearchPending)
-        {
-            isLootSearchPending = true;
-            villager.SetPathfindingDecisionWaiting(true);
-            mapManager.EnqueuePathfindingRequest(
-                this,
-                "loot-target",
-                () =>
-                {
-                    isLootSearchPending = false;
-                    if (villager == null || !villager.isActiveAndEnabled)
-                    {
-                        return;
-                    }
-
-                    villager.SetPathfindingDecisionWaiting(false);
-                    bool foundLoot = mapManager.TryGetNearestDroppedLoot(
-                        villager,
-                        out selectedLootTarget,
-                        out selectedLootPreferred,
-                        out selectedLootPath);
-                    selectedLootRevision = mapManager.DroppedLootRevision;
-                    selectedLootPathfindingRevision = mapManager.PathfindingRevision;
-                    if (!foundLoot)
-                    {
-                        selectedLootTarget = null;
-                        selectedLootPath = null;
-                        selectedLootPreferred = false;
-                    }
-                });
-        }
-
-        return false;
+        bool foundLoot = mapManager.TryGetNearestDroppedLootCandidate(
+            villager,
+            out selectedLootTarget,
+            out selectedLootPreferred);
+        selectedLootRevision = mapManager.DroppedLootRevision;
+        selectedLootPathfindingRevision = mapManager.PathfindingRevision;
+        return foundLoot;
     }
 
     private static void OrderByPriority(

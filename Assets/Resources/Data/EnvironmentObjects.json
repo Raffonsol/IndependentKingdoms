@@ -60,7 +60,7 @@
         {
             "id": "ford",
             "spawnSettings": {
-                "count": 2,
+                "count": 8,
                 "edgePadding": 0,
                 "minimumSpacing": 0,
                 "placementAttemptsPerObject": 256,

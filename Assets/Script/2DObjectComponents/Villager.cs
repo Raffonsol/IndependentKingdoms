@@ -17,9 +17,19 @@ public class Villager : Combatant
     private enum FoodSeekingStage
     {
         CheckInventory,
-        CheckHouse,
-        CheckCommunityStorage,
+        SelectNearestSource,
+        TravelToHome,
+        TravelToDroppedFood,
         Foraging
+    }
+
+    private enum FoodSourceType
+    {
+        None,
+        Home,
+        CommunityStorage,
+        DroppedLoot,
+        ResourceObject
     }
 
     private enum StorageTripPurpose
@@ -241,8 +251,10 @@ public class Villager : Combatant
     private bool isWaitingForPathfindingDecision;
     private bool isConstructionAssistanceSearchPending;
     private float nextConstructionAssistanceSearchTime;
-    private bool isDroppedFoodSearchPending;
-    private float nextDroppedFoodSearchTime;
+    private bool isFoodSourceSearchPending;
+    private float nextFoodSourceSearchTime;
+    private DroppedLoot selectedFoodLoot;
+    private MapManager.PathResult selectedFoodSourcePath;
     private bool isStorageTargetSelectionPending;
     private StorageTripPurpose pendingStorageTargetPurpose;
     private bool pendingStorageSelectionForActiveTrip;
@@ -2374,7 +2386,12 @@ public class Villager : Combatant
         if (ShouldFinishFoodSeeking())
         {
             FinishFoodSeeking();
+            return;
         }
+
+        jobController.ReleaseForagingResource();
+        foodSeekingStage = FoodSeekingStage.CheckInventory;
+        SetCurrentBehaviorDescription(GetFoodSeekingDescription());
     }
 
     internal void OnForagedResource(ResourceType resourceType, int amount)
@@ -2411,7 +2428,7 @@ public class Villager : Combatant
             Hunger + settings.hungerIncreasePerSecond * Time.deltaTime);
         if (Hunger >= MaximumHunger)
         {
-            Die();
+            Die(null, DeathCause.Starvation);
             EndJobOperationFrame();
             return;
         }
@@ -3050,12 +3067,14 @@ public class Villager : Combatant
         {
             case FoodSeekingStage.CheckInventory:
                 return hungerDescription + "checking personal inventory for food";
-            case FoodSeekingStage.CheckHouse:
-                return hungerDescription + "looking for food at home";
-            case FoodSeekingStage.CheckCommunityStorage:
-                return hungerDescription + "looking for food in community storage";
+            case FoodSeekingStage.SelectNearestSource:
+                return hungerDescription + "looking for the nearest food source";
+            case FoodSeekingStage.TravelToHome:
+                return hungerDescription + "going home to get food";
+            case FoodSeekingStage.TravelToDroppedFood:
+                return hungerDescription + "going to pick up dropped food";
             case FoodSeekingStage.Foraging:
-                return hungerDescription + "foraging for dropped food";
+                return hungerDescription + "foraging for food";
             default:
                 return hungerDescription + "looking for food";
         }
@@ -3338,6 +3357,9 @@ public class Villager : Combatant
         jobController.PauseJobForEmergencyFood();
 
         foodSeekingStage = FoodSeekingStage.CheckInventory;
+        nextFoodSourceSearchTime = 0f;
+        selectedFoodLoot = null;
+        selectedFoodSourcePath = null;
         behaviorBeforeFoodSeeking = currentBehavior;
         behaviorTimerBeforeFoodSeeking = behaviorTimer;
         behaviorDescriptionBeforeFoodSeeking = currentBehaviorDescription;
@@ -3371,53 +3393,26 @@ public class Villager : Combatant
                     }
                 }
 
-                foodSeekingStage = FoodSeekingStage.CheckHouse;
+                foodSeekingStage = FoodSeekingStage.SelectNearestSource;
                 SetCurrentBehaviorDescription(GetFoodSeekingDescription());
                 break;
-            case FoodSeekingStage.CheckHouse:
-                if (TryConsumeHouseStoredFood())
-                {
-                    if (ShouldFinishFoodSeeking())
-                    {
-                        FinishFoodSeeking();
-                        return;
-                    }
-
-                    HouseWorkplace home = HomeHouseObject != null
-                        ? HomeHouseObject.GetComponent<HouseWorkplace>()
-                        : null;
-                    if (home != null
-                        && home.GetStoredResourceAmount(ResourceType.Food) > 0)
-                    {
-                        break;
-                    }
-                }
-
-                foodSeekingStage = FoodSeekingStage.CheckCommunityStorage;
-                SetCurrentBehaviorDescription(GetFoodSeekingDescription());
+            case FoodSeekingStage.SelectNearestSource:
+                QueueNearestFoodSourceSearch();
                 break;
-            case FoodSeekingStage.CheckCommunityStorage:
-                if (TryConsumeFoodFromCommunityStorage())
-                {
-                    if (storageTripPurpose == StorageTripPurpose.Food)
-                    {
-                        return;
-                    }
-
-                    if (ShouldFinishFoodSeeking())
-                    {
-                        FinishFoodSeeking();
-                        return;
-                    }
-                }
-
-                foodSeekingStage = FoodSeekingStage.Foraging;
-                SetFoodSeekingBehavior(VillagerBehaviorMode.Foraging);
+            case FoodSeekingStage.TravelToHome:
+                UpdateHomeFoodSeeking();
+                break;
+            case FoodSeekingStage.TravelToDroppedFood:
+                UpdateDroppedFoodSeeking();
                 break;
             case FoodSeekingStage.Foraging:
-                if (!TryCollectDroppedFood())
+                if (jobController == null || !jobController.UpdateEmergencyFoodSearch())
                 {
-                    jobController.UpdateEmergencyFoodSearch();
+                    if (foodSeekingStage == FoodSeekingStage.Foraging)
+                    {
+                        foodSeekingStage = FoodSeekingStage.SelectNearestSource;
+                        SetFoodSeekingBehavior(VillagerBehaviorMode.LookingForFood);
+                    }
                 }
 
                 break;
@@ -3440,100 +3435,191 @@ public class Villager : Combatant
         return true;
     }
 
-    private bool TryCollectDroppedFood()
+    private void QueueNearestFoodSourceSearch()
     {
+        if (isFoodSourceSearchPending || Time.time < nextFoodSourceSearchTime)
+        {
+            return;
+        }
+
         MapManager mapManager = MapManager.Instance;
-        DroppedLootSettings lootSettings = GameData.Instance.droppedLootSettings;
-        if (mapManager == null
-            || lootSettings == null)
+        if (mapManager == null)
         {
-            return false;
+            nextFoodSourceSearchTime =
+                Time.time + settings.foodResourceSearchRetrySeconds;
+            return;
         }
 
-        if (Time.time < nextDroppedFoodSearchTime)
-        {
-            return false;
-        }
-
-        if (!isDroppedFoodSearchPending)
-        {
-            isDroppedFoodSearchPending = true;
-            SetPathfindingDecisionWaiting(true);
-            mapManager.EnqueuePathfindingRequest(
+        isFoodSourceSearchPending = true;
+        SetPathfindingDecisionWaiting(true);
+        if (!mapManager.EnqueuePathfindingRequest(
                 this,
-                "dropped-food-target",
+                "food-source-target",
                 () =>
                 {
-                    isDroppedFoodSearchPending = false;
+                    isFoodSourceSearchPending = false;
                     if (!isActiveAndEnabled)
                     {
                         return;
                     }
 
                     SetPathfindingDecisionWaiting(false);
-                    if (!isSeekingFood)
+                    if (isSeekingFood)
                     {
-                        return;
+                        SelectNearestFoodSource(mapManager);
                     }
-
-                    if (mapManager.TryGetNearestDroppedLoot(
-                        this,
-                        out DroppedLoot foodLoot,
-                        out _,
-                        out MapManager.PathResult path,
-                        ResourceType.Food))
-                    {
-                        nextDroppedFoodSearchTime = 0f;
-                        TryCollectDroppedFood(foodLoot, path, lootSettings);
-                    }
-                    else
-                    {
-                        nextDroppedFoodSearchTime =
-                            Time.time + settings.resourceSearchRetrySeconds;
-                    }
-                });
+                }))
+        {
+            isFoodSourceSearchPending = false;
+            SetPathfindingDecisionWaiting(false);
+            nextFoodSourceSearchTime =
+                Time.time + settings.foodResourceSearchRetrySeconds;
         }
-
-        return isDroppedFoodSearchPending;
     }
 
-    private bool TryCollectDroppedFood(
-        DroppedLoot foodLoot,
-        MapManager.PathResult path,
-        DroppedLootSettings lootSettings)
+    private void SelectNearestFoodSource(MapManager mapManager)
     {
-        if (foodLoot == null || !foodLoot.IsAvailable)
+        selectedFoodLoot = null;
+        selectedFoodSourcePath = null;
+        FoodSourceType nearestSource = FoodSourceType.None;
+        float nearestPathLength = float.PositiveInfinity;
+        MapManager.PathResult nearestPath = null;
+        CommunityStorage nearestStorage = null;
+        DroppedLoot nearestLoot = null;
+        ResourceObject nearestResource = null;
+
+        HouseWorkplace home = HomeHouseObject != null
+            ? HomeHouseObject.GetComponent<HouseWorkplace>()
+            : null;
+        if (home != null
+            && home.IsInitialized
+            && home.GetStoredResourceAmount(ResourceType.Food) > 0
+            && HomeHousePlot != null)
         {
-            return false;
+            Vector3 homeEntrance = mapManager.GetHouseEntrancePosition(HomeHousePlot);
+            if (mapManager.TryFindPath(
+                    transform.position,
+                    homeEntrance,
+                    0.1f,
+                    out MapManager.PathResult homePath,
+                    PrioritizesRoadPaths)
+                && homePath != null
+                && homePath.Length < nearestPathLength)
+            {
+                nearestSource = FoodSourceType.Home;
+                nearestPathLength = homePath.Length;
+                nearestPath = homePath;
+            }
         }
 
-        if (Vector2.Distance(transform.position, foodLoot.transform.position)
-            > lootSettings.pickupDistance)
+        if (Time.time >= nextCommunityStorageAttemptTime
+            && storageSelector != null
+            && mapManager.GetCommunityStorageAmount(ResourceType.Food) > 0
+            && storageSelector.TrySelectStorageForWithdrawal(
+                ResourceType.Food,
+                out CommunityStorage storage,
+                out MapManager.PathResult storagePath)
+            && storagePath != null
+            && storagePath.Length < nearestPathLength)
         {
-            MoveToPosition(foodLoot.transform.position, lootSettings.pickupDistance, path);
-            return true;
+            nearestSource = FoodSourceType.CommunityStorage;
+            nearestPathLength = storagePath.Length;
+            nearestPath = storagePath;
+            nearestStorage = storage;
+        }
+
+        if (GameData.Instance.droppedLootSettings != null
+            && mapManager.TryGetNearestDroppedLoot(
+                    this,
+                    out DroppedLoot foodLoot,
+                    out _,
+                    out MapManager.PathResult lootPath,
+                    ResourceType.Food,
+                    false)
+            && lootPath != null
+            && lootPath.Length < nearestPathLength)
+        {
+            nearestSource = FoodSourceType.DroppedLoot;
+            nearestPathLength = lootPath.Length;
+            nearestPath = lootPath;
+            nearestLoot = foodLoot;
+        }
+
+        ResourceObject foodResource = null;
+        MapManager.PathResult foodResourcePath = null;
+        if (jobController != null
+            && jobController.TrySelectEmergencyFoodResource(
+                mapManager,
+                out foodResource,
+                out foodResourcePath))
+        {
+            if (foodResourcePath != null
+                && foodResourcePath.Length < nearestPathLength)
+            {
+                nearestSource = FoodSourceType.ResourceObject;
+                nearestPathLength = foodResourcePath.Length;
+                nearestPath = foodResourcePath;
+                nearestResource = foodResource;
+            }
+            else
+            {
+                mapManager.ReleaseResourceReservation(foodResource, this);
+            }
+        }
+
+        switch (nearestSource)
+        {
+            case FoodSourceType.Home:
+                selectedFoodSourcePath = nearestPath;
+                foodSeekingStage = FoodSeekingStage.TravelToHome;
+                SetCurrentBehaviorDescription("Going home to get food");
+                return;
+            case FoodSourceType.CommunityStorage:
+                if (BeginSelectedFoodStorageTrip(nearestStorage, nearestPath))
+                {
+                    selectedFoodSourcePath = null;
+                    foodSeekingStage = FoodSeekingStage.CheckInventory;
+                    return;
+                }
+
+                break;
+            case FoodSourceType.DroppedLoot:
+                selectedFoodLoot = nearestLoot;
+                selectedFoodSourcePath = nearestPath;
+                foodSeekingStage = FoodSeekingStage.TravelToDroppedFood;
+                SetCurrentBehaviorDescription("Going to pick up dropped food");
+                return;
+            case FoodSourceType.ResourceObject:
+                if (jobController != null
+                    && jobController.BeginEmergencyFoodForaging(
+                        nearestResource,
+                        nearestPath))
+                {
+                    foodSeekingStage = FoodSeekingStage.Foraging;
+                    SetFoodSeekingBehavior(VillagerBehaviorMode.Foraging);
+                    return;
+                }
+
+                mapManager.ReleaseResourceReservation(nearestResource, this);
+                break;
         }
 
         StopMoving();
-        if (!foodLoot.TryCollect(this))
-        {
-            return false;
-        }
-
-        foodSeekingStage = FoodSeekingStage.CheckInventory;
+        selectedFoodSourcePath = null;
+        nextFoodSourceSearchTime = Time.time + settings.foodResourceSearchRetrySeconds;
+        foodSeekingStage = FoodSeekingStage.SelectNearestSource;
         SetCurrentBehaviorDescription(GetFoodSeekingDescription());
-        return true;
     }
 
-    private bool TryConsumeFoodFromCommunityStorage()
+    private bool BeginSelectedFoodStorageTrip(
+        CommunityStorage storage,
+        MapManager.PathResult path)
     {
-        if (storageTripPurpose != StorageTripPurpose.None)
-        {
-            return true;
-        }
-
-        MapManager mapManager = MapManager.Instance;
-        if (mapManager == null || mapManager.GetCommunityStorageAmount(ResourceType.Food) <= 0)
+        if (storage == null
+            || !storage.isActiveAndEnabled
+            || path == null
+            || storageTripPurpose != StorageTripPurpose.None
+            || Time.time < nextCommunityStorageAttemptTime)
         {
             return false;
         }
@@ -3544,10 +3630,95 @@ public class Villager : Combatant
         int requestedAmount = Mathf.Max(
             1,
             Mathf.CeilToInt((Hunger - targetHunger) / settings.hungerRestoredPerFoodUnit));
-        return BeginCommunityStorageWithdrawal(
-            ResourceType.Food,
+        storageTripTarget = storage;
+        storageTripPath = path;
+        storageTripResourceType = ResourceType.Food;
+        storageTripRequestedAmount = Mathf.Min(
             requestedAmount,
-            StorageTripPurpose.Food);
+            storage.GetAmount(ResourceType.Food));
+        if (storageTripRequestedAmount <= 0)
+        {
+            storageTripTarget = null;
+            storageTripPath = null;
+            return false;
+        }
+
+        BeginStorageTrip(StorageTripPurpose.Food);
+        return true;
+    }
+
+    private void UpdateHomeFoodSeeking()
+    {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager == null || HomeHousePlot == null)
+        {
+            StopMoving();
+            foodSeekingStage = FoodSeekingStage.SelectNearestSource;
+            return;
+        }
+
+        Vector3 homeEntrance = mapManager.GetHouseEntrancePosition(HomeHousePlot);
+        bool reachedHome = MoveToPosition(homeEntrance, 0.1f, selectedFoodSourcePath);
+        selectedFoodSourcePath = null;
+        if (!reachedHome)
+        {
+            return;
+        }
+
+        if (TryConsumeHouseStoredFood())
+        {
+            if (ShouldFinishFoodSeeking())
+            {
+                FinishFoodSeeking();
+                return;
+            }
+
+            foodSeekingStage = FoodSeekingStage.CheckInventory;
+        }
+        else
+        {
+            foodSeekingStage = FoodSeekingStage.SelectNearestSource;
+        }
+
+        SetCurrentBehaviorDescription(GetFoodSeekingDescription());
+    }
+
+    private void UpdateDroppedFoodSeeking()
+    {
+        DroppedLootSettings lootSettings = GameData.Instance.droppedLootSettings;
+        if (selectedFoodLoot == null
+            || !selectedFoodLoot.IsAvailable
+            || lootSettings == null)
+        {
+            StopMoving();
+            selectedFoodLoot = null;
+            selectedFoodSourcePath = null;
+            foodSeekingStage = FoodSeekingStage.SelectNearestSource;
+            return;
+        }
+
+        bool reachedLoot = MoveToPosition(
+            selectedFoodLoot.transform.position,
+            lootSettings.pickupDistance,
+            selectedFoodSourcePath);
+        selectedFoodSourcePath = null;
+        if (!reachedLoot)
+        {
+            return;
+        }
+
+        StopMoving();
+        if (selectedFoodLoot.TryCollect(this))
+        {
+            foodSeekingStage = FoodSeekingStage.CheckInventory;
+        }
+        else
+        {
+            foodSeekingStage = FoodSeekingStage.SelectNearestSource;
+        }
+
+        selectedFoodLoot = null;
+        SetCurrentBehaviorDescription(GetFoodSeekingDescription());
     }
 
     private bool BeginCommunityStorageWithdrawal(
@@ -3641,11 +3812,14 @@ public class Villager : Combatant
             return;
         }
 
-        if (!IsStorageTripTargetAvailable()
-            && !TrySelectStorageTripTarget(mapManager))
+        if (!IsStorageTripTargetAvailable())
         {
-            FinishCommunityStorageTrip(storageTripMadeProgress);
-            return;
+            if (storageTripPurpose == StorageTripPurpose.Food
+                || !TrySelectStorageTripTarget(mapManager))
+            {
+                FinishCommunityStorageTrip(storageTripMadeProgress);
+                return;
+            }
         }
 
         if (storageTripTarget == null)
@@ -3846,6 +4020,12 @@ public class Villager : Combatant
 
             if (storageTripRequestedAmount > 0)
             {
+                if (completedPurpose == StorageTripPurpose.Food)
+                {
+                    FinishCommunityStorageTrip(storageTripMadeProgress);
+                    return;
+                }
+
                 storageTripTarget = null;
                 if (TrySelectStorageTripTarget(mapManager))
                 {
@@ -3858,6 +4038,12 @@ public class Villager : Combatant
         }
 
         storageTripTarget = null;
+        if (completedPurpose == StorageTripPurpose.Food)
+        {
+            FinishCommunityStorageTrip(storageTripMadeProgress);
+            return;
+        }
+
         if (TrySelectStorageTripTarget(mapManager))
         {
             return;
@@ -4045,8 +4231,8 @@ public class Villager : Combatant
         {
             if (!succeeded)
             {
-                foodSeekingStage = FoodSeekingStage.Foraging;
-                SetFoodSeekingBehavior(VillagerBehaviorMode.Foraging);
+                foodSeekingStage = FoodSeekingStage.SelectNearestSource;
+                SetFoodSeekingBehavior(VillagerBehaviorMode.LookingForFood);
             }
 
             return;
@@ -4109,6 +4295,20 @@ public class Villager : Combatant
 
     private void FinishFoodSeeking()
     {
+        MapManager mapManager = MapManager.Instance;
+        if (mapManager != null)
+        {
+            mapManager.CancelPathfindingRequest(this, "food-source-target");
+        }
+
+        if (isFoodSourceSearchPending)
+        {
+            isFoodSourceSearchPending = false;
+            SetPathfindingDecisionWaiting(false);
+        }
+
+        selectedFoodLoot = null;
+        selectedFoodSourcePath = null;
         jobController.ReleaseForagingResource();
         isSeekingFood = false;
         isEmergencyFoodSeeking = false;
@@ -5657,6 +5857,36 @@ public class Villager : Combatant
 
     protected override void OnDeath(Combatant killer)
     {
+        string causeDescription;
+        if (killer is Monster)
+        {
+            causeDescription = "was killed by a monster";
+        }
+        else if (killer is Villager killerVillager)
+        {
+            causeDescription = "was killed by " + GetDeathDisplayName(killerVillager);
+        }
+        else if (killer != null)
+        {
+            causeDescription = "was killed by " + killer.name;
+        }
+        else if (CauseOfDeath == DeathCause.Starvation)
+        {
+            causeDescription = "died of starvation";
+        }
+        else if (CauseOfDeath == DeathCause.Damage)
+        {
+            causeDescription = "died from injuries caused by an unknown source";
+        }
+        else
+        {
+            causeDescription = "died from unknown causes";
+        }
+
+        MessageSystem.SendSystemMessage(
+            GetDeathDisplayName(this) + " " + causeDescription + ".",
+            this);
+
         StopConstructionAssistance();
         MapManager mapManager = MapManager.Instance;
         if (inventory.Count > 0 || resourceInventory.Count > 0)
@@ -5704,6 +5934,19 @@ public class Villager : Combatant
         {
             player.UnregisterVillager(this);
         }
+    }
+
+    private static string GetDeathDisplayName(Villager villager)
+    {
+        Person person = villager != null ? villager.Person : null;
+        if (person == null || string.IsNullOrWhiteSpace(person.name))
+        {
+            return "A villager";
+        }
+
+        return string.IsNullOrWhiteSpace(person.familyName)
+            ? person.name
+            : person.name + " " + person.familyName;
     }
 
     private void DropInventoryAtDeath(MapManager mapManager)

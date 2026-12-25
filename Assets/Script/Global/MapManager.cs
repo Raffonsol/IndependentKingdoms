@@ -369,12 +369,76 @@ public class MapManager : MonoBehaviour
             resourceType);
     }
 
+    public bool TryGetNearestDroppedLootCandidate(
+        Villager villager,
+        out DroppedLoot loot,
+        out bool preferredForVillager,
+        ResourceType? resourceType = null,
+        bool prioritizePreferred = true)
+    {
+        loot = null;
+        preferredForVillager = false;
+        if (villager == null)
+        {
+            return false;
+        }
+
+        float nearestDistance = float.PositiveInfinity;
+        foreach (DroppedLoot candidate in droppedLoot)
+        {
+            if (candidate == null
+                || !candidate.IsAvailable
+                || (resourceType.HasValue
+                    && (candidate.Type != DroppedLootType.Resource
+                        || candidate.ResourceType != resourceType.Value)))
+            {
+                continue;
+            }
+
+            bool isPreferred = candidate.PreferredCollector == villager;
+            bool hasPreferredPriority = prioritizePreferred && isPreferred;
+            bool selectedHasPreferredPriority =
+                prioritizePreferred && preferredForVillager;
+            float distance = Vector2.Distance(
+                villager.transform.position,
+                candidate.transform.position);
+            if (loot == null
+                || (hasPreferredPriority && !selectedHasPreferredPriority)
+                || (hasPreferredPriority == selectedHasPreferredPriority
+                    && distance < nearestDistance))
+            {
+                loot = candidate;
+                preferredForVillager = isPreferred;
+                nearestDistance = distance;
+            }
+        }
+
+        return loot != null;
+    }
+
     public bool TryGetNearestDroppedLoot(
         Villager villager,
         out DroppedLoot loot,
         out bool preferredForVillager,
         out PathResult selectedPath,
         ResourceType? resourceType = null)
+    {
+        return TryGetNearestDroppedLoot(
+            villager,
+            out loot,
+            out preferredForVillager,
+            out selectedPath,
+            resourceType,
+            true);
+    }
+
+    public bool TryGetNearestDroppedLoot(
+        Villager villager,
+        out DroppedLoot loot,
+        out bool preferredForVillager,
+        out PathResult selectedPath,
+        ResourceType? resourceType,
+        bool prioritizePreferred)
     {
         loot = null;
         preferredForVillager = false;
@@ -407,7 +471,7 @@ public class MapManager : MonoBehaviour
         {
             bool firstPreferred = first.Value.PreferredCollector == villager;
             bool secondPreferred = second.Value.PreferredCollector == villager;
-            if (firstPreferred != secondPreferred)
+            if (prioritizePreferred && firstPreferred != secondPreferred)
             {
                 return firstPreferred ? -1 : 1;
             }
@@ -446,13 +510,16 @@ public class MapManager : MonoBehaviour
                 return true;
             }
 
-            if (preferred && detourRatio < preferredFallbackRatio)
+            if (prioritizePreferred
+                && preferred
+                && detourRatio < preferredFallbackRatio)
             {
                 preferredFallbackRatio = detourRatio;
                 preferredFallbackLoot = candidate;
                 preferredFallbackPath = candidatePath;
             }
-            else if (!preferred && detourRatio < fallbackRatio)
+            else if ((!prioritizePreferred || !preferred)
+                && detourRatio < fallbackRatio)
             {
                 fallbackRatio = detourRatio;
                 fallbackLoot = candidate;
@@ -460,7 +527,7 @@ public class MapManager : MonoBehaviour
             }
         }
 
-        if (preferredFallbackLoot != null)
+        if (prioritizePreferred && preferredFallbackLoot != null)
         {
             loot = preferredFallbackLoot;
             preferredForVillager = true;
@@ -2449,6 +2516,14 @@ public class MapManager : MonoBehaviour
                 return false;
             }
 
+            HashSet<Vector2Int> expectedRiverCells = null;
+            if (isRiverCrossing)
+            {
+                // The save stores all water cells, not the generated river membership.
+                expectedRiverCells = new HashSet<Vector2Int>(waterCells);
+                expectedRiverCells.IntersectWith(occupiedCells);
+            }
+
             foreach (Vector2Int occupiedCell in occupiedCells)
             {
                 if (IsCellOccupiedForResourceSpawn(
@@ -2465,7 +2540,11 @@ public class MapManager : MonoBehaviour
                 }
             }
 
-            if (!TryRegisterEnvironmentObject(environmentObject, cell))
+            if (!TryRegisterEnvironmentObject(
+                    environmentObject,
+                    cell,
+                    expectedRiverCells,
+                    includeActors: false))
             {
                 Debug.LogError(
                     "Could not register restored environment object '"
@@ -5697,7 +5776,8 @@ public class MapManager : MonoBehaviour
     private bool TryRegisterEnvironmentObject(
         EnvironmentObject environmentObject,
         Vector2Int? anchorCell = null,
-        HashSet<Vector2Int> expectedRiverCells = null)
+        HashSet<Vector2Int> expectedRiverCells = null,
+        bool includeActors = true)
     {
         if (environmentObject == null
             || settings == null
@@ -5751,7 +5831,7 @@ public class MapManager : MonoBehaviour
         {
             foreach (Vector2Int cell in fordWaterCells)
             {
-                if (IsCellOccupiedForResourceSpawn(cell, true, null, true))
+                if (IsCellOccupiedForResourceSpawn(cell, includeActors, null, true))
                 {
                     return false;
                 }
